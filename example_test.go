@@ -57,3 +57,20 @@ func ExamplePlanExtend() {
 		log.Fatal(err)
 	}
 }
+
+// Make videos that play forwards and then backwards.
+func ExamplePlanYoyo() {
+	plan, err := ffflow.PlanYoyo(ffflow.YoyoOptions{
+		Batch: ffflow.Batch{Inputs: []string{"clip.mov", "loops"}},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	results, err := plan.Run(context.Background(), nil)
+	for _, r := range results {
+		fmt.Println(r.Output, r.Status)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
