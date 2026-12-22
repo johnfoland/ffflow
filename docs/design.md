@@ -7,17 +7,16 @@ and internal structure are left to the code and its tests.
 
 ## 1. Workflows
 
-A workflow turns each input file into one output file. There are four (DEC-6):
+A workflow turns each input file into one output file. There are three (DEC-6):
 
 | Command | Input | Output | Default name |
 |---|---|---|---|
 | `cover` | MP3 files and one image | A 1920×1080 H.264 MP4 showing the image, with the MP3 audio copied | `song.mp4` |
-| `remux` | MP4 files | The same streams in a fresh MP4 container | `clip_clean.mp4` |
 | `extend` | Videos | The video repeated, without re-encoding, in its own format | `clip_8x.mp4`, `clip_10m.mp4` |
 | `yoyo` | Videos | The video forwards, then backwards, as an MP4 | `clip_yoyo.mp4` |
 
-Every MP4 that `cover`, `remux` and `yoyo` write has its index at the front
-(faststart), so it can start playing before it is fully downloaded.
+Every MP4 that `cover` and `yoyo` write has its index at the front (faststart),
+so it can start playing before it is fully downloaded.
 
 ### cover
 
@@ -25,11 +24,6 @@ Every MP4 that `cover`, `remux` and `yoyo` write has its index at the front
 - The whole image is shown undistorted, with black bars where it isn't 16:9
   (DEC-4).
 - The video lasts as long as the audio. Artwork embedded in the MP3 is not used.
-
-### remux
-
-- Every stream is copied, not only the ones FFmpeg picks by default. A stream
-  that can't be copied fails the file; it is never dropped silently.
 
 ### extend
 
@@ -39,7 +33,12 @@ Every MP4 that `cover`, `remux` and `yoyo` write has its index at the front
 - A target length is cut at the target, even partway through a play. Streams
   are copied, so the cut may be off by a fraction of a second (DEC-5).
 - A target no longer than the input fails that file: `extend` never shortens.
-- Every stream is kept, and the output has the input's file extension.
+- Every stream is kept, not only the ones FFmpeg picks by default, except data
+  tracks such as camera telemetry. Those are left out, and the file's result
+  says so (DEC-9). Any other stream that can't be copied fails the file.
+- Chapters are not carried over (DEC-9). Keeping a starting timecode is not
+  promised.
+- The output has the input's file extension.
 - The default name follows the request: times and doublings give the number of
   plays (`_8x`), and a target gives the length in one canonical form, so `600s`
   and `10m` name the same file.
@@ -67,10 +66,10 @@ Every MP4 that `cover`, `remux` and `yoyo` write has its index at the front
   in name order, matching extensions without regard to case. It is not
   searched recursively. A folder with no such file is an error.
 - A folder leaves out a file that is named as this workflow's result for
-  another file in the same folder: `clip_clean.mp4` next to `clip.mp4` for
-  `remux`, or `clip_8x.mp4` next to `clip.mp4` for `extend`, whatever length is
+  another file in the same folder: `clip_yoyo.mp4` next to `clip.mp4` for
+  `yoyo`, or `clip_8x.mp4` next to `clip.mp4` for `extend`, whatever length is
   asked for now. Running the same command on a folder again therefore doesn't
-  process its own results. A file named directly is always processed.
+  process its own results. Naming such a file directly does process it.
 - The same file given twice is processed once.
 
 ### Outputs
@@ -84,9 +83,10 @@ Every MP4 that `cover`, `remux` and `yoyo` write has its index at the front
 ### Checked before anything runs
 
 These refuse the whole batch before any file is written, because they are
-mistakes in the request: a missing input or image, an option out of range, an
-output extension the workflow can't write, two inputs with the same output, and
-an output that is any of the run's inputs or its image, including through a
+mistakes in the request: a missing input or image, a file named directly whose
+extension the workflow doesn't accept (DEC-8), an option out of range, an output
+extension the workflow can't write, two inputs with the same output, and an
+output that is any of the run's inputs or its image, including through a
 link. Overwriting never permits that last one. FFmpeg or FFprobe not being
 installed is also reported before any work.
 
@@ -105,7 +105,10 @@ installed is also reported before any work.
   failure and cancellation.
 - When overwriting, the old file stays intact until the new one replaces it in
   one step. When not overwriting, a file that appears at the destination during
-  the run is never replaced; that input fails instead.
+  the run is never replaced; that input fails instead. Some drives, such as
+  exFAT ones, have no way to move a file that also refuses to replace another.
+  There, FFflow checks again just before the move, which leaves a very short
+  moment in which a new file could be replaced (DEC-7).
 
 ## 4. Command line
 
@@ -132,8 +135,8 @@ installed is also reported before any work.
 - Work has two steps. **Planning** takes a workflow's options, makes the checks
   in *Batches* and returns a plan listing each input, its output and whether it
   will be skipped. It writes nothing. **Running** takes a context and a plan
-  and returns a result for each file: written, skipped, failed with its error,
-  or not attempted.
+  and returns a result for each file: written, with a note of anything left out;
+  skipped; failed, with its error; or not attempted.
 - Running repeats the output checks, since files may have changed since
   planning.
 - A caller can receive progress while a plan runs: which file is being
