@@ -1,0 +1,152 @@
+# Design
+
+What FFflow promises to the people who run it, the programs that import it and
+the files it touches. Choices with real alternatives are recorded in
+[decisions.md](decisions.md) and cited here as `(DEC-n)`. Exact wording, layout
+and internal structure are left to the code and its tests.
+
+## 1. Workflows
+
+A workflow turns each input file into one output file. There are four (DEC-6):
+
+| Command | Input | Output | Default name |
+|---|---|---|---|
+| `cover` | MP3 files and one image | A 1920×1080 H.264 MP4 showing the image, with the MP3 audio copied | `song.mp4` |
+| `remux` | MP4 files | The same streams in a fresh MP4 container | `clip_clean.mp4` |
+| `extend` | Videos | The video repeated, without re-encoding, in its own format | `clip_8x.mp4`, `clip_10m.mp4` |
+| `yoyo` | Videos | The video forwards, then backwards, as an MP4 | `clip_yoyo.mp4` |
+
+Every MP4 that `cover`, `remux` and `yoyo` write has its index at the front
+(faststart), so it can start playing before it is fully downloaded.
+
+### cover
+
+- The image is always named by the caller; there is no default (DEC-4).
+- The whole image is shown undistorted, with black bars where it isn't 16:9
+  (DEC-4).
+- The video lasts as long as the audio. Artwork embedded in the MP3 is not used.
+
+### remux
+
+- Every stream is copied, not only the ones FFmpeg picks by default. A stream
+  that can't be copied fails the file; it is never dropped silently.
+
+### extend
+
+- The length is given in exactly one of three ways (DEC-5): the number of times
+  to play, at least 2; the number of doublings, at least 1; or a target length.
+  All three have an upper limit that catches typing mistakes.
+- A target length is cut at the target, even partway through a play. Streams
+  are copied, so the cut may be off by a fraction of a second (DEC-5).
+- A target no longer than the input fails that file: `extend` never shortens.
+- Every stream is kept, and the output has the input's file extension.
+- The default name follows the request: times and doublings give the number of
+  plays (`_8x`), and a target gives the length in one canonical form, so `600s`
+  and `10m` name the same file.
+
+### yoyo
+
+- Each direction keeps every frame, including both endpoints, so the result
+  ends on the first frame and loops. Audio is reversed with the picture; silent
+  input stays silent.
+- The first real video track and the first audio track are used. Attached
+  cover images are not video tracks; an input with nothing else fails. Other
+  tracks, subtitles and chapters are not carried over.
+- The output is re-encoded as H.264 and AAC. Odd dimensions are padded by one
+  pixel.
+- Reversing holds the decoded clip in memory, so `yoyo` is for short clips. The
+  help text says so.
+
+## 2. Batches
+
+### Inputs
+
+- A run takes one or more files and folders, mixed. At least one is required;
+  nothing defaults to the current folder.
+- A folder stands for the files directly inside it that the workflow accepts,
+  in name order, matching extensions without regard to case. It is not
+  searched recursively. A folder with no such file is an error.
+- A folder leaves out a file that is named as this workflow's result for
+  another file in the same folder: `clip_clean.mp4` next to `clip.mp4` for
+  `remux`, or `clip_8x.mp4` next to `clip.mp4` for `extend`, whatever length is
+  asked for now. Running the same command on a folder again therefore doesn't
+  process its own results. A file named directly is always processed.
+- The same file given twice is processed once.
+
+### Outputs
+
+- Results go beside their inputs under the default name (DEC-2). An output
+  folder can be given instead and is created when needed. With exactly one
+  input file, the output file can be named.
+- An output that already exists is skipped and reported, and the rest of the
+  batch runs (DEC-3). Overwriting has to be asked for.
+
+### Checked before anything runs
+
+These refuse the whole batch before any file is written, because they are
+mistakes in the request: a missing input or image, an option out of range, an
+output extension the workflow can't write, two inputs with the same output, and
+an output that is any of the run's inputs or its image, including through a
+link. Overwriting never permits that last one. FFmpeg or FFprobe not being
+installed is also reported before any work.
+
+### Failures and cancellation
+
+- Files are processed one at a time, in order. One that fails is reported, and
+  the batch goes on to the next (DEC-1). The end of the run lists what was
+  written, skipped and failed.
+- Cancelling stops FFmpeg and the batch. Outputs already finished are kept.
+
+## 3. Writing files
+
+- Inputs are never modified.
+- An output appears under its final name only once it is complete. Work happens
+  in a temporary folder beside the destination, which is removed on success,
+  failure and cancellation.
+- When overwriting, the old file stays intact until the new one replaces it in
+  one step. When not overwriting, a file that appears at the destination during
+  the run is never replaced; that input fails instead.
+
+## 4. Command line
+
+- Each workflow is a subcommand taking inputs as arguments. All share
+  `--output-dir`, `--output` (one input file only), `--overwrite` and
+  `--dry-run`. `cover` adds `--image`, which is required. `extend` adds
+  `--times`, `--doublings` and `--duration`, exactly one of which is required.
+- `--duration` takes lengths such as `90s`, `10m` and `1h30m`, and clock times
+  such as `1:30:00`.
+- `--dry-run` makes the checks above and shows what would be written and
+  skipped, without writing anything.
+- Exit codes: 0 when nothing failed, including when files were skipped; 1 when
+  any file failed or the batch was refused; 2 for wrong command-line usage; 130
+  when cancelled.
+- A run shows progress through the current file and through the batch.
+  Scripts should rely on the exit code and the output files: the text is for
+  people and may change.
+
+## 5. Library
+
+- The package at the module root does all of the above, and the command only
+  parses arguments, calls it and shows results. The library never prints,
+  exits or reads the command line.
+- Work has two steps. **Planning** takes a workflow's options, makes the checks
+  in *Batches* and returns a plan listing each input, its output and whether it
+  will be skipped. It writes nothing. **Running** takes a context and a plan
+  and returns a result for each file: written, skipped, failed with its error,
+  or not attempted.
+- Running repeats the output checks, since files may have changed since
+  planning.
+- A caller can receive progress while a plan runs: which file is being
+  processed, how far through it is, and each file's result as it is known.
+- Cancelling the context cancels the run, which still returns the results so
+  far. Callers can tell cancellation, a refused plan, a missing FFmpeg and a
+  failed file apart with `errors.Is` and `errors.As`, without matching text. A
+  failed file's error carries FFmpeg's own diagnostics.
+- Below 1.0 the API may change in a minor release.
+
+## 6. FFmpeg
+
+FFflow runs the `ffmpeg` and `ffprobe` found on `PATH`, version 5.1 or later,
+and doesn't bundle or download them. Which codecs a container can hold is up to
+FFmpeg. File names are passed so that no character in one (a leading dash,
+quotes, spaces, newlines) changes the meaning of a command.
