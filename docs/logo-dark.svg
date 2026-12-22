@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="356" height="96" viewBox="0 0 356 96" role="img" aria-label="FFflow">
+  <title>FFflow</title>
+  <rect x="1" y="1" width="94" height="94" rx="22" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <g>
+    <!-- Three clips flowing into one output. -->
+    <g fill="none" stroke-width="5" stroke-linecap="round">
+      <path d="M32 21 C48 21 44 48 60 48" stroke="#3fb950"/>
+      <path d="M32 75 C48 75 44 48 60 48" stroke="#a371f7"/>
+      <path d="M32 48 H60" stroke="#39c5cf"/>
+    </g>
+    <rect x="11" y="12" width="23" height="18" rx="4" fill="#3fb950"/>
+    <rect x="11" y="39" width="23" height="18" rx="4" fill="#39c5cf"/>
+    <rect x="11" y="66" width="23" height="18" rx="4" fill="#a371f7"/>
+    <rect x="54" y="32" width="32" height="32" rx="7" fill="#d29922"/>
+    <path d="M65 40.5 v15 l12 -7.5 z" fill="#161b22" stroke="#161b22" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+  <path fill="#e6edf3" d="M131.7 65V45.8H150.4V38.9H131.7V27.2H152.5V20.3H123.3V65ZM170.1 65V45.8H188.8V38.9H170.1V27.2H190.9V20.3H161.7V65ZM199.6 65H228.7V58.5H217.9V38.4H230.1V32H217.9V24.1H230.1V17.6H219C212.7 17.6 209.7 21.4 209.7 26.6V32H199V38.4H209.7V58.5H199.6ZM237.8 65H267.1V58.5H256.5V17.6H237.8V24.1H248.3V58.5H237.8ZM290.8 65.8C300.8 65.8 306.9 59.1 306.9 48.5C306.9 37.9 300.8 31.2 290.8 31.2C280.8 31.2 274.7 37.9 274.7 48.5C274.7 59.1 280.8 65.8 290.8 65.8ZM290.8 59.5C286.1 59.5 283.2 56.6 283.2 51V45.9C283.2 40.4 286.1 37.5 290.8 37.5C295.5 37.5 298.4 40.4 298.4 45.9V51C298.4 56.6 295.5 59.5 290.8 59.5ZM315.1 65H325L328.9 40.7H329.5L333.4 65H343.3L347.5 32H341L338.1 59.2H337.5L333.1 32H325.6L321.1 59.2H320.6L317.7 32H310.9Z"/>
+</svg>
