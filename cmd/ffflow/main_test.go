@@ -98,6 +98,28 @@ func mediaFolder(t *testing.T) []string {
 	return []string{"a.mp3", "album/b.mp3", "art.png"}
 }
 
+// clipFolder makes a folder with two short videos, one of them in loops/, the
+// current one. The one in loops/ has a chapter.
+func clipFolder(t *testing.T) []string {
+	t.Helper()
+	mediaFolder(t)
+	for _, name := range []string{"a.mp3", "album/b.mp3", "art.png"} {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir("loops", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	chapter := filepath.Join(t.TempDir(), "chapter.txt")
+	if err := os.WriteFile(chapter, []byte(";FFMETADATA1\n[CHAPTER]\nSTART=0\nEND=100000000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ffmpeg(t, "-f", "lavfi", "-i", "testsrc=d=0.4:s=64x64:r=25", "-c:v", "libx264", "clip.mp4")
+	ffmpeg(t, "-i", "clip.mp4", "-i", chapter, "-map_chapters", "1", "-c", "copy", "loops/b.mov")
+	return []string{"clip.mp4", "loops/b.mov"}
+}
+
 func ffmpeg(t *testing.T, args ...string) {
 	t.Helper()
 	if out, err := exec.Command("ffmpeg", append([]string{"-v", "error"}, args...)...).CombinedOutput(); err != nil {
@@ -209,4 +231,56 @@ func TestCoverCancelled(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExtendWrongUsage(t *testing.T) {
+	before := clipFolder(t)
+	for _, args := range [][]string{
+		{"extend", "clip.mp4"},
+		{"extend", "--times", "2"},
+		{"extend", "--times", "8", "--doublings", "3", "clip.mp4"},
+		{"extend", "--times", "", "clip.mp4"},
+		{"extend", "--duration", "", "clip.mp4"},
+		{"extend", "--duration", "90", "clip.mp4"},
+		{"extend", "--duration", "1:75:00", "clip.mp4"},
+		{"extend", "--duration", "soon", "clip.mp4"},
+	} {
+		if out := check(t, 2, before, args...); !strings.Contains(out, "Error: ") {
+			t.Errorf("ffflow %q doesn't say what is wrong: %q", args, out)
+		}
+	}
+	check(t, 1, before, "extend", "--times", "1", "clip.mp4")
+}
+
+func TestExtendLengths(t *testing.T) {
+	before := clipFolder(t)
+	for length, want := range map[string]string{
+		"600s": "clip_10m.mp4", "10m": "clip_10m.mp4", "10:00": "clip_10m.mp4",
+		"1h30m": "clip_1h30m.mp4", "1:30:00": "clip_1h30m.mp4", "90:00": "clip_1h30m.mp4",
+		"1:30": "clip_1m30s.mp4", "0:01.5": "clip_1.5s.mp4",
+	} {
+		if out := check(t, 0, before, "extend", "--dry-run", "--duration", length, "clip.mp4"); !strings.Contains(out, want) {
+			t.Errorf("--duration %s doesn't give %s: %q", length, want, out)
+		}
+	}
+}
+
+func TestExtend(t *testing.T) {
+	clipFolder(t)
+	after := []string{"clip.mp4", "clip_2x.mp4", "loops/b.mov", "loops/b_2x.mov"}
+	out := check(t, 0, after, "extend", "--times", "2", "clip.mp4", "loops")
+	if !strings.Contains(out, "loops/b_2x.mov (left out chapters)") {
+		t.Errorf("the output doesn't say what was left out: %q", out)
+	}
+	// Results of earlier runs are never extended themselves.
+	check(t, 0, after, "extend", "--doublings", "1", ".", "loops")
+	after = []string{
+		"clip.mp4", "clip_1s.mp4", "clip_2x.mp4", "loops/b.mov", "loops/b_1s.mov", "loops/b_2x.mov",
+	}
+	check(t, 0, after, "extend", "--duration", "1s", ".", "loops")
+	// One is already long enough; the other still gets longer.
+	ffmpeg(t, "-f", "lavfi", "-i", "testsrc=d=3:s=64x64:r=25", "-c:v", "libx264", "long.mp4")
+	after = append(after, "loops/b_2s.mov", "long.mp4")
+	slices.Sort(after)
+	check(t, 1, after, "extend", "--duration", "2s", "long.mp4", "loops")
 }

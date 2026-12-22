@@ -91,6 +91,9 @@ func showResults(w io.Writer, results []ffflow.Result) {
 				continue
 			}
 			line := printable(r.Output)
+			if r.Note != "" {
+				line += " (" + r.Note + ")"
+			}
 			if r.Status == ffflow.StatusFailed {
 				line = strings.ReplaceAll(r.Err.Error(), "\n", "\n    ")
 			}
