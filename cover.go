@@ -2,14 +2,12 @@ package ffflow
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 )
 
 // CoverOptions says what [PlanCover] is to make.
@@ -37,12 +35,18 @@ func PlanCover(opts CoverOptions) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan, err := newPlan(opts.Batch, format{inputExt: ".mp3", outputExt: ".mp4"}, image)
+	plan, err := newPlan(opts.Batch, format{
+		accepts: []string{".mp3"},
+		outputName: func(input string) string {
+			stem, _ := splitExt(input)
+			return stem + ".mp4"
+		},
+	}, image)
 	if err != nil {
 		return nil, err
 	}
-	plan.make = func(ctx context.Context, t tools, input, staged string, progress func(float64)) error {
-		return makeCover(ctx, t, image, input, staged, progress)
+	plan.make = func(ctx context.Context, t tools, input, staged string, progress func(float64)) (string, error) {
+		return "", makeCover(ctx, t, image, input, staged, progress)
 	}
 	return plan, nil
 }
@@ -69,7 +73,6 @@ func makeCover(ctx context.Context, t tools, image, input, staged string, progre
 		return fmt.Errorf("can't read the image: %w", err)
 	}
 	args := []string{
-		"-hide_banner", "-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1",
 		"-i", fileURL("image"), "-i", fileURL(input),
 		"-filter_complex", coverFilter, "-map", "[video]", "-map", "1:a:0",
 		"-map_metadata", "1", "-map_chapters", "-1",
@@ -78,36 +81,21 @@ func makeCover(ctx context.Context, t tools, image, input, staged string, progre
 		"-c:a", "copy", "-shortest", "-movflags", "+faststart",
 		fileURL(filepath.Base(staged)),
 	}
-	return runTool(ctx, work, t.ffmpeg, args, func(line string) {
-		value, ok := strings.CutPrefix(line, "out_time_us=")
-		if !ok || seconds <= 0 {
-			return
-		}
-		if done, err := strconv.ParseFloat(value, 64); err == nil && done > 0 {
-			progress(min(done/1e6/seconds, 1))
-		}
-	})
+	return runFFmpeg(ctx, t, work, args, fractionOf(seconds, progress))
 }
 
 // probeMP3 checks that a file really holds MP3 audio and returns its length
 // in seconds, or 0 when it isn't known.
 func probeMP3(ctx context.Context, t tools, input string) (float64, error) {
-	var out strings.Builder
-	err := runTool(ctx, "", t.ffprobe, []string{
-		"-v", "error", "-select_streams", "a:0",
-		"-show_entries", "stream=codec_name:format=duration", "-of", "json", fileURL(input),
-	}, func(line string) { out.WriteString(line) })
-	if err != nil {
-		return 0, err
-	}
 	var info struct {
 		Streams []struct {
 			Codec string `json:"codec_name"`
 		}
 		Format struct{ Duration string }
 	}
-	if err := json.Unmarshal([]byte(out.String()), &info); err != nil {
-		return 0, fmt.Errorf("can't read what ffprobe says: %w", err)
+	err := probe(ctx, t, input, &info, "-select_streams", "a:0", "-show_entries", "stream=codec_name:format=duration")
+	if err != nil {
+		return 0, err
 	}
 	if len(info.Streams) == 0 || info.Streams[0].Codec != "mp3" {
 		return 0, errors.New("it holds no MP3 audio")

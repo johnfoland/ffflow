@@ -6,8 +6,8 @@
 FFmpeg workflows as a CLI, a TUI and a Go library, for people who run the same
 FFmpeg jobs often enough to want them as one command.
 
-FFflow is at the start of its development. It has one workflow, `cover`; more
-are designed in [docs/design.md](docs/design.md).
+FFflow is at the start of its development. It has two workflows, `cover` and
+`extend`; a third is designed in [docs/design.md](docs/design.md).
 
 ## Install
 
@@ -34,9 +34,39 @@ This makes `song.mp4` beside `song.mp3`, and a video beside every MP3 file in
 audio lasts. The whole image is shown, with black bars where it isn't 16:9, and
 the audio is copied without re-encoding. Artwork inside the MP3 is not used.
 
+The image is given with `--image`, which is required.
+
+### `extend`: longer videos from short ones
+
+```sh
+ffflow extend --times 8 clip.mp4 loops/
+```
+
+This makes `clip_8x.mp4`, in which `clip.mp4` plays 8 times, and does the same
+for every video in `loops/`: `.mp4`, `.m4v`, `.mov`, `.mkv` and `.webm` files. Nothing is
+re-encoded, and each result has the format of its input. The length is given in
+exactly one of three ways:
+
+| Flag | Effect | Result |
+|---|---|---|
+| `--times 8` | Play it 8 times. | `clip_8x.mp4` |
+| `--doublings 3` | Double its length 3 times, which is 8 plays. | `clip_8x.mp4` |
+| `--duration 10m` | Repeat it up to 10 minutes. | `clip_10m.mp4` |
+
+- `--duration` takes lengths such as `90s`, `10m` and `1h30m`, and clock times
+  such as `1:30:00` (`1:30` is a minute and a half). The last play is cut there,
+  to within a fraction of a second. A video that is already that long fails.
+- Every video, audio and subtitle track is kept. Data tracks, such as camera
+  telemetry, and chapters are left out, which the list at the end says.
+- An MP4 or MOV video that was trimmed without re-encoding fails: the frames cut
+  off are still in it, and would show at each repeat. Re-encode it first.
+- A folder leaves out the results of earlier runs, whatever their length:
+  `clip_8x.mp4` when `clip.mp4` is there too. Name such a file to extend it.
+
+### Flags for every workflow
+
 | Flag | Effect |
 |---|---|
-| `--image <file>` | The image to show. Required. |
 | `--output-dir <folder>` | Write the results there, creating the folder when needed. |
 | `--output <file>` | Name the result. For one input file only. |
 | `--overwrite` | Replace outputs that already exist. |
@@ -64,8 +94,8 @@ refused, 2 for wrong usage, and 130 when cancelled.
 ### Library
 
 Everything the command does is in the Go package
-`github.com/johnfoland/ffflow`: `PlanCover` checks a batch and `Plan.Run` runs
-it. See `go doc github.com/johnfoland/ffflow`.
+`github.com/johnfoland/ffflow`: `PlanCover` and `PlanExtend` check a batch, and
+`Plan.Run` runs it. See `go doc github.com/johnfoland/ffflow`.
 
 ## Development
 

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/johnfoland/ffflow"
 )
@@ -281,5 +282,126 @@ func TestPlanCoverWithoutFFmpeg(t *testing.T) {
 	})
 	if !errors.Is(err, ffflow.ErrFFmpegNotFound) {
 		t.Errorf("got %v, want ErrFFmpegNotFound", err)
+	}
+}
+
+func TestPlanExtend(t *testing.T) {
+	folder := ffflow.Batch{Inputs: []string{"."}}
+	clip := ffflow.Batch{Inputs: []string{"clip.mp4"}}
+	tests := []struct {
+		name  string
+		files []string
+		opts  ffflow.ExtendOptions
+		want  []string
+	}{
+		{
+			name:  "every accepted type, keeping its extension",
+			files: []string{"a.mp4", "b.M4V", "c.mov", "d.mkv", "e.webm", "f.avi", "._a.mp4"},
+			opts:  ffflow.ExtendOptions{Batch: folder, Times: 8},
+			want: []string{
+				"./a.mp4 > ./a_8x.mp4", "./b.M4V > ./b_8x.M4V", "./c.mov > ./c_8x.mov",
+				"./d.mkv > ./d_8x.mkv", "./e.webm > ./e_8x.webm",
+			},
+		},
+		{
+			name:  "doublings, named by the plays they give",
+			files: []string{"clip.mp4", "clip_8x.mp4"},
+			opts:  ffflow.ExtendOptions{Batch: clip, Doublings: 3},
+			want:  []string{"clip.mp4 > clip_8x.mp4 (skip)"},
+		},
+		{
+			name:  "seconds that make whole minutes",
+			files: []string{"clip.mp4"},
+			opts:  ffflow.ExtendOptions{Batch: clip, Duration: 600 * time.Second},
+			want:  []string{"clip.mp4 > clip_10m.mp4"},
+		},
+		{
+			name:  "a whole hour",
+			files: []string{"clip.mp4"},
+			opts:  ffflow.ExtendOptions{Batch: clip, Duration: time.Hour},
+			want:  []string{"clip.mp4 > clip_1h.mp4"},
+		},
+		{
+			name:  "a length with every unit",
+			files: []string{"clip.mp4"},
+			opts:  ffflow.ExtendOptions{Batch: clip, Duration: time.Hour + 30*time.Second + 500*time.Millisecond},
+			want:  []string{"clip.mp4 > clip_1h0m30.5s.mp4"},
+		},
+		{
+			name:  "earlier results in a folder",
+			files: []string{"clip.mp4", "clip_8x.mp4", "clip_10m.mp4", "clip_1h0m30.5s.mp4", "clip_8x_2x.mp4"},
+			opts:  ffflow.ExtendOptions{Batch: folder, Times: 3},
+			want:  []string{"./clip.mp4 > ./clip_3x.mp4"},
+		},
+		{
+			name:  "names in a folder that only look like results",
+			files: []string{"clip.mp4", "clip_1x.mp4", "clip_8x.mov", "clip_final.mp4", "clip_x.mp4", "other_8x.mp4"},
+			opts:  ffflow.ExtendOptions{Batch: folder, Times: 3},
+			want: []string{
+				"./clip.mp4 > ./clip_3x.mp4", "./clip_1x.mp4 > ./clip_1x_3x.mp4",
+				"./clip_8x.mov > ./clip_8x_3x.mov", "./clip_final.mp4 > ./clip_final_3x.mp4",
+				"./clip_x.mp4 > ./clip_x_3x.mp4", "./other_8x.mp4 > ./other_8x_3x.mp4",
+			},
+		},
+		{
+			name:  "an earlier result named directly",
+			files: []string{"clip.mp4", "clip_8x.mp4"},
+			opts:  ffflow.ExtendOptions{Batch: ffflow.Batch{Inputs: []string{"clip_8x.mp4"}}, Times: 2},
+			want:  []string{"clip_8x.mp4 > clip_8x_2x.mp4"},
+		},
+		{
+			name:  "a named output",
+			files: []string{"clip.mp4"},
+			opts:  ffflow.ExtendOptions{Batch: ffflow.Batch{Inputs: []string{"clip.mp4"}, Output: "loop.MP4"}, Times: 2},
+			want:  []string{"clip.mp4 > loop.MP4"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			planFolder(t, tt.files...)
+			plan, err := ffflow.PlanExtend(tt.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := describe(plan.Items()); !slices.Equal(got, tt.want) {
+				t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(tt.want, "\n"))
+			}
+		})
+	}
+}
+
+func TestPlanExtendRefuses(t *testing.T) {
+	clip := ffflow.Batch{Inputs: []string{"clip.mp4"}}
+	tests := []struct {
+		name string
+		opts ffflow.ExtendOptions
+	}{
+		{"no length", ffflow.ExtendOptions{Batch: clip}},
+		{"two lengths", ffflow.ExtendOptions{Batch: clip, Times: 8, Doublings: 3}},
+		{"a single play", ffflow.ExtendOptions{Batch: clip, Times: 1}},
+		{"too many plays", ffflow.ExtendOptions{Batch: clip, Times: ffflow.MaxTimes + 1}},
+		{"negative doublings", ffflow.ExtendOptions{Batch: clip, Doublings: -1}},
+		{"too many doublings", ffflow.ExtendOptions{Batch: clip, Doublings: ffflow.MaxDoublings + 1}},
+		{"a negative length", ffflow.ExtendOptions{Batch: clip, Duration: -time.Second}},
+		{"too great a length", ffflow.ExtendOptions{Batch: clip, Duration: ffflow.MaxDuration + 1}},
+		{"a named file of the wrong type", ffflow.ExtendOptions{
+			Batch: ffflow.Batch{Inputs: []string{"clip.mp4", "old.avi"}}, Times: 2,
+		}},
+		{"an output in another format", ffflow.ExtendOptions{
+			Batch: ffflow.Batch{Inputs: []string{"clip.mp4"}, Output: "loop.mov"}, Times: 2,
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			planFolder(t, "clip.mp4", "old.avi")
+			before := tree(t)
+			_, err := ffflow.PlanExtend(tt.opts)
+			if refused := (*ffflow.RefusedError)(nil); !errors.As(err, &refused) {
+				t.Errorf("got error %v, want a RefusedError", err)
+			}
+			if after := tree(t); !slices.Equal(before, after) {
+				t.Errorf("a refusal changed the files from %q to %q", before, after)
+			}
+		})
 	}
 }

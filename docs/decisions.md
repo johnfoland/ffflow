@@ -122,3 +122,15 @@ repeating it without re-encoding lost frames at each repeat when tried, which
 each. More types can be added later without breaking anything.
 
 *Where:* design.md, *Batches*.
+
+## DEC-11: `extend` fails on videos with hidden frames (2026-12)
+
+Trimming an MP4 or MOV video without re-encoding, as some players do, can leave
+the frames cut off in the file, marked as hidden. A repeated copy shows them at
+every repeat, and only re-encoding avoids that. Such a file fails, with a
+message that says why. Writing it with a note, or without a word, were the
+alternatives; they lost because nobody wants a video that shows what they cut.
+
+Added 2026-12-22 in #11.
+
+*Where:* design.md, *extend*.
