@@ -42,8 +42,9 @@ type Result struct {
 	Input  string
 	Output string
 	Status Status
-	// Note says what a written output leaves out of its input, for people to
-	// read. It is empty when there is nothing to say.
+	// Note says what a written output leaves out of its input, or what the
+	// input lacked, for people to read. It is empty when there is nothing to
+	// say.
 	Note string
 	// Err is a [*FileError] for a failed file, the context's error for one
 	// that was not attempted, and nil otherwise.

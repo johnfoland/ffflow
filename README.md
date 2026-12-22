@@ -6,9 +6,9 @@
 FFmpeg workflows as a CLI, a TUI and a Go library, for people who run the same
 FFmpeg jobs often enough to want them as one command.
 
-FFflow is at the start of its development. It has three workflows, `cover`,
-`extend` and `yoyo`, as a command and a Go library; the TUI doesn't exist yet.
-What it promises is written down in [docs/design.md](docs/design.md).
+FFflow is at the start of its development. It has four workflows, `cover`,
+`extend`, `yoyo` and `mute`, as a command and a Go library; the TUI doesn't exist
+yet. What it promises is written down in [docs/design.md](docs/design.md).
 
 ## Install
 
@@ -89,6 +89,24 @@ same types as `extend`, and always writes an MP4, re-encoded as H.264 and AAC.
   `clip.mov`, or another video named `clip`, is there too. Name such a file to
   use it.
 
+### `mute`: videos without their audio
+
+```sh
+ffflow mute clip.mp4 loops/
+```
+
+This makes `clip_mute.mp4`, which is `clip.mp4` without any of its audio tracks,
+and does the same for every video in `loops/`. It accepts the same types as
+`extend`. Nothing is re-encoded, and each result has the format of its input.
+
+- Video, subtitles, chapters and attached images are kept. Data tracks, such as
+  camera telemetry, are left out, which the list at the end says.
+- A video that has no audio is copied all the same, so that the results are
+  complete. The list at the end says that there was none.
+- A file without a video track fails, also when it has a cover image.
+- A folder leaves out the results of earlier runs: `clip_mute.mp4` when
+  `clip.mp4` is there too. Name such a file to use it.
+
 ### Flags for every workflow
 
 | Flag | Effect |
@@ -120,8 +138,8 @@ refused, 2 for wrong usage, and 130 when cancelled.
 ### Library
 
 Everything the command does is in the Go package
-`github.com/johnfoland/ffflow`: `PlanCover`, `PlanExtend` and `PlanYoyo` check a
-batch, and `Plan.Run` runs it. See `go doc github.com/johnfoland/ffflow`.
+`github.com/johnfoland/ffflow`: `PlanCover`, `PlanExtend`, `PlanYoyo` and
+`PlanMute` check a batch, and `Plan.Run` runs it. See `go doc github.com/johnfoland/ffflow`.
 
 ## Development
 

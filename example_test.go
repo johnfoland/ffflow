@@ -74,3 +74,20 @@ func ExamplePlanYoyo() {
 		log.Fatal(err)
 	}
 }
+
+// Remove the audio from videos, and say what else is missing from them.
+func ExamplePlanMute() {
+	plan, err := ffflow.PlanMute(ffflow.MuteOptions{
+		Batch: ffflow.Batch{Inputs: []string{"clip.mp4", "loops"}},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	results, err := plan.Run(context.Background(), nil)
+	for _, r := range results {
+		fmt.Println(r.Output, r.Status, r.Note)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}

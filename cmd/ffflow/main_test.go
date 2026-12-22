@@ -309,3 +309,18 @@ func TestYoyo(t *testing.T) {
 	// Running it on the folders again makes nothing new.
 	check(t, 0, slices.Delete(after, 2, 3), "yoyo", ".", "loops")
 }
+
+func TestMute(t *testing.T) {
+	before := clipFolder(t)
+	check(t, 2, before, "mute")
+	if out := check(t, 0, before, "mute", "--dry-run", "clip.mp4", "loops"); !strings.Contains(out, "loops/b_mute.mov") {
+		t.Errorf("--dry-run doesn't name the outputs: %q", out)
+	}
+	after := []string{"clip.mp4", "clip_mute.mp4", "loops/b.mov", "loops/b_mute.mov"}
+	// The clips have no audio, which is not an error (DEC-13).
+	if out := check(t, 0, after, "mute", "clip.mp4", "loops"); !strings.Contains(out, "clip_mute.mp4 (there was no audio)") {
+		t.Errorf("the output doesn't say that there was no audio: %q", out)
+	}
+	// Running it on the folders again makes nothing new.
+	check(t, 0, after, "mute", ".", "loops")
+}

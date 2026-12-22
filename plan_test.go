@@ -475,3 +475,35 @@ func TestPlanYoyoRefuses(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanMute(t *testing.T) {
+	planFolder(t, "a.mp4", "a_mute.mp4", "b.M4V", "c.mov", "c_mute.mp4", "d.mkv", "e.webm", "f.avi")
+	plan, err := ffflow.PlanMute(ffflow.MuteOptions{Batch: ffflow.Batch{Inputs: []string{"."}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// In the folder, a_mute.mp4 is an earlier result, and c_mute.mp4 only
+	// looks like one: c.mov gives a .mov file.
+	want := []string{
+		"./a.mp4 > ./a_mute.mp4 (skip)", "./b.M4V > ./b_mute.M4V", "./c.mov > ./c_mute.mov",
+		"./c_mute.mp4 > ./c_mute_mute.mp4", "./d.mkv > ./d_mute.mkv", "./e.webm > ./e_mute.webm",
+	}
+	if got := describe(plan.Items()); !slices.Equal(got, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestPlanMuteRefuses(t *testing.T) {
+	for name, batch := range map[string]ffflow.Batch{
+		"a named file of the wrong type": {Inputs: []string{"a.mov", "old.avi"}},
+		"an output in another format":    {Inputs: []string{"a.mov"}, Output: "silent.mp4"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			planFolder(t, "a.mov", "old.avi")
+			_, err := ffflow.PlanMute(ffflow.MuteOptions{Batch: batch})
+			if refused := (*ffflow.RefusedError)(nil); !errors.As(err, &refused) {
+				t.Errorf("got error %v, want a RefusedError", err)
+			}
+		})
+	}
+}

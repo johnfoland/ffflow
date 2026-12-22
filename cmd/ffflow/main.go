@@ -78,7 +78,7 @@ FFflow needs ffmpeg and ffprobe, version 5.1 or later, on PATH.`,
 			return cmd.Help()
 		},
 	}
-	cmd.AddCommand(newCoverCmd(), newExtendCmd(), newYoyoCmd())
+	cmd.AddCommand(newCoverCmd(), newExtendCmd(), newYoyoCmd(), newMuteCmd())
 	return cmd
 }
 
