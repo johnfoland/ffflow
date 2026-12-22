@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -41,6 +40,7 @@ type Item struct {
 
 // A Plan is a checked batch, ready to run. Planning writes nothing.
 type Plan struct {
+	make      workflow
 	jobs      []job
 	overwrite bool
 	// protected holds the absolute paths no output may be: every input, and
@@ -94,10 +94,8 @@ func newPlan(b Batch, f format, extra ...string) (*Plan, error) {
 	if err := p.checkOutputs(); err != nil {
 		return nil, err
 	}
-	for _, tool := range []string{"ffmpeg", "ffprobe"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrFFmpegNotFound, err)
-		}
+	if _, err := findTools(); err != nil {
+		return nil, err
 	}
 	return p, nil
 }

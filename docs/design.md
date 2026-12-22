@@ -64,7 +64,8 @@ so it can start playing before it is fully downloaded.
   nothing defaults to the current folder.
 - A folder stands for the files directly inside it that the workflow accepts,
   in name order, matching extensions without regard to case. It is not
-  searched recursively. A folder with no such file is an error.
+  searched recursively. A folder with no such file is an error. The `._` files
+  in which macOS keeps metadata on some drives are not media and are left out.
 - A folder leaves out a file that is named as this workflow's result for
   another file in the same folder: `clip_yoyo.mp4` next to `clip.mp4` for
   `yoyo`, or `clip_8x.mp4` next to `clip.mp4` for `extend`, whatever length is

@@ -66,6 +66,9 @@ jobs:
           cache-dependency-path: |
             go.sum
             tools/go.sum
+      # The tests run real conversions, and in CI they fail rather than skip
+      # when FFmpeg is missing. The runner image doesn't include it.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: make check
 
   # Stands in for the check jobs as the one required status check, so jobs can

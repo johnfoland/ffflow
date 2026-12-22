@@ -63,9 +63,13 @@ func (p publisher) publish(output string, overwrite bool, make func(path string)
 		}
 	}
 	if errors.Is(err, fs.ErrExist) {
-		return fmt.Errorf("%q appeared during the run and was kept: %w", output, fs.ErrExist)
+		return errAppeared(output)
 	}
 	return err
+}
+
+func errAppeared(output string) error {
+	return fmt.Errorf("%q was written by something else, or for another input, during the run and was kept: %w", output, fs.ErrExist)
 }
 
 // moveNew uses whichever of an exclusive rename and a hard link the drive
