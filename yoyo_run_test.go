@@ -103,10 +103,11 @@ func checkMirrored(t *testing.T, output string, before, after []float64) {
 	}
 }
 
-// samples decodes the sound as mono at 48 kHz.
-func samples(t *testing.T, path string) []float64 {
+// samples decodes the sound of an input, given as arguments for FFmpeg, as
+// mono at 48 kHz.
+func samples(t *testing.T, input ...string) []float64 {
 	t.Helper()
-	raw := tool(t, "ffmpeg", "-i", path, "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "s16le", "-")
+	raw := tool(t, "ffmpeg", append(input, "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "s16le", "-")...)
 	values := make([]float64, len(raw)/2)
 	for i := range values {
 		values[i] = float64(int16(binary.LittleEndian.Uint16(raw[2*i:])))
@@ -203,7 +204,7 @@ func TestRunYoyo(t *testing.T) {
 				t.Errorf("the sound lasts %gs, want %gs", got, 2*tt.length)
 			}
 
-			sound := samples(t, output)
+			sound := samples(t, "-i", output)
 			half := int(tt.length * rate)
 			there, back := sound[:half], slices.Clone(sound[half:min(len(sound), 2*half)])
 			back = append(back, make([]float64, half-len(back))...)
@@ -212,12 +213,19 @@ func TestRunYoyo(t *testing.T) {
 				t.Errorf("the way back isn't the way there reversed: similarity %.3f", got)
 			}
 			from, to := int(tt.from*rate), int(tt.to*rate)
-			original := samples(t, tt.name) // From the first sound on.
+			// Not the clip's own sound: some versions of FFmpeg decode it from
+			// Matroska with the encoder's padding in front.
+			original := samples(t, "-f", "lavfi", "-i", tt.sound)
 			if tt.name == "earlier.mkv" {
 				original = original[rate/5:]
 			}
-			if got := similarity(there[from:to], original); got < 0.98 {
-				t.Errorf("the sound isn't the input's: similarity %.3f", got)
+			// Matroska rounds times to a millisecond.
+			best := 0.0
+			for shift := range rate / 1000 {
+				best = max(best, similarity(there[from+shift:to], original), similarity(there[from:to], original[shift:]))
+			}
+			if best < 0.98 {
+				t.Errorf("the sound isn't the input's: similarity %.3f", best)
 			}
 			const margin = 2 * 1024 // AAC smears a little sound around an edge.
 			for _, quiet := range [][]float64{there[:max(from-margin, 0)], there[min(to+margin, half):]} {
