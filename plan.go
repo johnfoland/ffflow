@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -66,13 +67,34 @@ func (p *Plan) Items() []Item {
 
 // format is what planning needs to know about a workflow.
 type format struct {
-	inputExt, outputExt string // with their dot, in lower case
+	// accepts lists the input extensions, with their dot, in lower case.
+	accepts []string
+	// outputName gives the default name of an input's result. The result's
+	// type is fixed by its extension.
+	outputName func(input string) string
+	// sources gives the names of the files that a file of this name could be
+	// the workflow's result for, or none. It is nil when a result is never
+	// accepted as an input.
+	sources func(name string) []string
+}
+
+func (f format) accepted(path string) bool {
+	return slices.ContainsFunc(f.accepts, func(ext string) bool { return hasExt(path, ext) })
+}
+
+// types names the accepted extensions in a message.
+func (f format) types() string {
+	last := len(f.accepts) - 1
+	if last == 0 {
+		return f.accepts[0]
+	}
+	return strings.Join(f.accepts[:last], ", ") + " or " + f.accepts[last]
 }
 
 // newPlan makes every check that comes before running (design.md §2). extra
 // lists files the workflow reads besides the inputs.
 func newPlan(b Batch, f format, extra ...string) (*Plan, error) {
-	inputs, err := findInputs(b.Inputs, f.inputExt)
+	inputs, err := findInputs(b.Inputs, f)
 	if err != nil {
 		return nil, err
 	}
@@ -120,14 +142,14 @@ func checkFile(what, path string) error {
 }
 
 // findInputs replaces each folder with its files.
-func findInputs(paths []string, ext string) ([]string, error) {
+func findInputs(paths []string, f format) ([]string, error) {
 	if len(paths) == 0 {
 		return nil, refuse("no input files or folders given")
 	}
 	var files []string
 	for _, path := range paths {
 		if info, err := os.Stat(path); err == nil && info.IsDir() {
-			found, err := findInFolder(path, ext)
+			found, err := findInFolder(path, f)
 			if err != nil {
 				return nil, err
 			}
@@ -138,37 +160,47 @@ func findInputs(paths []string, ext string) ([]string, error) {
 			return nil, err
 		}
 		// (DEC-8)
-		if !hasExt(path, ext) {
-			return nil, refuse("the input %q is not an %s file", path, ext)
+		if !f.accepted(path) {
+			return nil, refuse("the input %q is not a file of an accepted type (%s)", path, f.types())
 		}
 		files = append(files, path)
 	}
 	return files, nil
 }
 
-func findInFolder(dir, ext string) ([]string, error) {
+func findInFolder(dir string, f format) ([]string, error) {
 	entries, err := os.ReadDir(dir) // sorted by name
 	if err != nil {
 		return nil, refuse("can't read the folder: %w", err)
 	}
-	var files []string
+	var names []string
+	present := map[string]bool{}
 	for _, entry := range entries {
 		// macOS keeps a file's metadata in a "._" companion with the same
 		// extension on drives such as exFAT ones. It is never media.
-		if !hasExt(entry.Name(), ext) || strings.HasPrefix(entry.Name(), "._") {
+		if !f.accepted(entry.Name()) || strings.HasPrefix(entry.Name(), "._") {
 			continue
 		}
-		path := inDir(dir, entry.Name())
-		if info, err := os.Stat(path); err == nil && info.IsDir() {
+		if info, err := os.Stat(inDir(dir, entry.Name())); err == nil && info.IsDir() {
 			continue
 		}
+		names = append(names, entry.Name())
+		present[entry.Name()] = true
+	}
+	var files []string
+	for _, name := range names {
+		// Results of earlier runs are not inputs (design.md §2).
+		if f.sources != nil && slices.ContainsFunc(f.sources(name), func(source string) bool { return present[source] }) {
+			continue
+		}
+		path := inDir(dir, name)
 		if err := checkFile("input", path); err != nil {
 			return nil, err
 		}
 		files = append(files, path)
 	}
 	if len(files) == 0 {
-		return nil, refuse("the folder %q has no %s files", dir, ext)
+		return nil, refuse("the folder %q has no %s files", dir, f.types())
 	}
 	return files, nil
 }
@@ -176,13 +208,8 @@ func findInFolder(dir, ext string) ([]string, error) {
 // assignOutputs gives each input its output, drops inputs given twice, and
 // refuses different inputs that would share an output.
 func assignOutputs(b Batch, f format, inputs []string) ([]job, error) {
-	if b.Output != "" {
-		if b.OutputDir != "" {
-			return nil, refuse("an output file and an output folder can't both be given")
-		}
-		if !hasExt(b.Output, f.outputExt) {
-			return nil, refuse("the output %q must be an %s file", b.Output, f.outputExt)
-		}
+	if b.Output != "" && b.OutputDir != "" {
+		return nil, refuse("an output file and an output folder can't both be given")
 	}
 
 	var jobs []job
@@ -191,11 +218,14 @@ func assignOutputs(b Batch, f format, inputs []string) ([]job, error) {
 nextInput:
 	for _, input := range inputs {
 		dir, name := filepath.Split(input)
-		output := dir + strings.TrimSuffix(name, filepath.Ext(name)) + f.outputExt
+		output := dir + f.outputName(name)
 		if b.OutputDir != "" {
 			output = inDir(b.OutputDir, filepath.Base(output))
 		}
 		if b.Output != "" {
+			if ext := filepath.Ext(output); !hasExt(b.Output, ext) {
+				return nil, refuse("the output %q must be a file of type %s", b.Output, ext)
+			}
 			output = b.Output
 		}
 		in, err := absPath(input)
@@ -278,6 +308,12 @@ func statAll(paths []string) []os.FileInfo {
 		}
 	}
 	return infos
+}
+
+// splitExt splits a file name before its extension.
+func splitExt(name string) (stem, ext string) {
+	ext = filepath.Ext(name)
+	return strings.TrimSuffix(name, ext), ext
 }
 
 func hasExt(path, ext string) bool {

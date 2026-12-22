@@ -37,7 +37,13 @@ func PlanCover(opts CoverOptions) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan, err := newPlan(opts.Batch, format{inputExt: ".mp3", outputExt: ".mp4"}, image)
+	plan, err := newPlan(opts.Batch, format{
+		accepts: []string{".mp3"},
+		outputName: func(input string) string {
+			stem, _ := splitExt(input)
+			return stem + ".mp4"
+		},
+	}, image)
 	if err != nil {
 		return nil, err
 	}
