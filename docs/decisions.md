@@ -111,3 +111,14 @@ left out as `yoyo` does: keeping them for the first play only would be
 misleading, and repeating them in every play wasn't worth the extra work.
 
 *Where:* design.md, *extend*.
+
+## DEC-10: Which files count as videos (2026-12)
+
+`extend` and `yoyo` accept the same five extensions: `.mp4`, `.m4v`, `.mov`,
+`.mkv` and `.webm`. AVI was left out as a format of older clips that can't hold
+many current codecs. MPEG-TS (`.ts`, `.mts`, `.m2ts`) was left out because
+repeating it without re-encoding lost frames at each repeat when tried, which
+`extend` can't allow. One list for both commands is easier to remember than one
+each. More types can be added later without breaking anything.
+
+*Where:* design.md, *Batches*.

@@ -62,6 +62,8 @@ so it can start playing before it is fully downloaded.
 
 - A run takes one or more files and folders, mixed. At least one is required;
   nothing defaults to the current folder.
+- `cover` accepts `.mp3` files. `extend` and `yoyo` accept `.mp4`, `.m4v`,
+  `.mov`, `.mkv` and `.webm` files (DEC-10).
 - A folder stands for the files directly inside it that the workflow accepts,
   in name order, matching extensions without regard to case. It is not
   searched recursively. A folder with no such file is an error. The `._` files
