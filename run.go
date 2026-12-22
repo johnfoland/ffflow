@@ -42,6 +42,9 @@ type Result struct {
 	Input  string
 	Output string
 	Status Status
+	// Note says what a written output leaves out of its input, for people to
+	// read. It is empty when there is nothing to say.
+	Note string
 	// Err is a [*FileError] for a failed file, the context's error for one
 	// that was not attempted, and nil otherwise.
 	Err error
@@ -63,7 +66,8 @@ type Progress struct {
 
 // workflow makes one output file. It writes to staged, whose folder is empty
 // and is its own to use, and reports how far it is, from 0 to 1.
-type workflow func(ctx context.Context, t tools, input, staged string, progress func(float64)) error
+// It returns the note for the Result.
+type workflow func(ctx context.Context, t tools, input, staged string, progress func(float64)) (note string, err error)
 
 // Run processes the plan's files one at a time, in order, and returns a
 // result for each. A file that fails doesn't stop the others (DEC-1).
@@ -106,13 +110,13 @@ func (p *Plan) Run(ctx context.Context, report func(Progress)) ([]Result, error)
 			result.Status, result.Err = StatusNotAttempted, ctx.Err()
 		default:
 			report(event)
-			err := r.process(ctx, j, func(fraction float64) {
+			note, err := r.process(ctx, j, func(fraction float64) {
 				event.Fraction = fraction
 				report(event)
 			})
 			switch {
 			case err == nil:
-				result.Status = StatusWritten
+				result.Status, result.Note = StatusWritten, note
 				event.Fraction = 1
 			case ctx.Err() != nil:
 				result.Status, result.Err = StatusNotAttempted, ctx.Err()
@@ -143,7 +147,7 @@ type run struct {
 	written []string
 }
 
-func (r *run) process(ctx context.Context, j job, progress func(float64)) error {
+func (r *run) process(ctx context.Context, j job, progress func(float64)) (note string, err error) {
 	// Checked before the work, to not do it in vain, and again after it.
 	check := func() error {
 		if err := ctx.Err(); err != nil {
@@ -152,15 +156,16 @@ func (r *run) process(ctx context.Context, j job, progress func(float64)) error 
 		return r.checkOutput(j)
 	}
 	if err := check(); err != nil {
-		return err
+		return "", err
 	}
-	err := publisher{moveNew: moveNew}.publish(j.out, r.overwrite, func(staged string) error {
-		return r.make(ctx, r.tools, j.in, staged, progress)
+	err = publisher{moveNew: moveNew}.publish(j.out, r.overwrite, func(staged string) (err error) {
+		note, err = r.make(ctx, r.tools, j.in, staged, progress)
+		return err
 	}, check)
 	if err == nil {
 		r.written = append(r.written, j.out)
 	}
-	return err
+	return note, err
 }
 
 // checkOutput fails when writing a job's output would replace a file that has

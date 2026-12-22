@@ -36,8 +36,10 @@ so it can start playing before it is fully downloaded.
 - Every stream is kept, not only the ones FFmpeg picks by default, except data
   tracks such as camera telemetry. Those are left out, and the file's result
   says so (DEC-9). Any other stream that can't be copied fails the file.
-- Chapters are not carried over (DEC-9). Keeping a starting timecode is not
-  promised.
+- Chapters are not carried over (DEC-9), which the file's result also says.
+  Keeping a starting timecode is not promised.
+- An MP4 or MOV video that was trimmed without re-encoding still holds the
+  frames cut off, hidden. Repeating it would show them, so it fails (DEC-11).
 - The output has the input's file extension.
 - The default name follows the request: times and doublings give the number of
   plays (`_8x`), and a target gives the length in one canonical form, so `600s`

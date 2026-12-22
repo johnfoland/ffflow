@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"time"
 
 	"github.com/johnfoland/ffflow"
 )
@@ -37,4 +38,22 @@ func ExamplePlanCover() {
 	var refused *ffflow.RefusedError
 	fmt.Println(errors.As(err, &refused), err)
 	// Output: true no image given
+}
+
+// Repeat videos up to ten minutes, and say what was left out of them.
+func ExamplePlanExtend() {
+	plan, err := ffflow.PlanExtend(ffflow.ExtendOptions{
+		Duration: 10 * time.Minute,
+		Batch:    ffflow.Batch{Inputs: []string{"loops"}},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	results, err := plan.Run(context.Background(), nil)
+	for _, r := range results {
+		fmt.Println(r.Output, r.Status, r.Note)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
 }

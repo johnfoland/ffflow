@@ -3,6 +3,9 @@ package ffflow
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -43,6 +46,9 @@ type ExtendOptions struct {
 // file's [Result] notes. A folder's files don't include results of earlier
 // runs: clip_8x.mp4 is left out when clip.mp4 is there too.
 //
+// A video fails when a stream other than those can't be copied, or when it was
+// trimmed without re-encoding: the frames that hides would show at each repeat.
+//
 // It returns a [*RefusedError] when the request can't be carried out, and
 // [ErrFFmpegNotFound] when FFmpeg is missing.
 func PlanExtend(opts ExtendOptions) (*Plan, error) {
@@ -61,8 +67,8 @@ func PlanExtend(opts ExtendOptions) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan.make = func(context.Context, tools, string, string, func(float64)) error {
-		return errors.ErrUnsupported
+	plan.make = func(ctx context.Context, t tools, input, staged string, progress func(float64)) (string, error) {
+		return makeExtend(ctx, t, want, input, staged, progress)
 	}
 	return plan, nil
 }
@@ -133,4 +139,210 @@ func extendSources(name string) []string {
 		return nil
 	}
 	return []string{stem[:i] + ext}
+}
+
+// media is what extending needs to know about a file.
+type media struct {
+	Streams  []stream
+	Chapters []struct{}
+	Format   struct{ Duration string }
+}
+
+type stream struct {
+	Index       int
+	Type        string `json:"codec_type"`
+	Tag         string `json:"codec_tag_string"`
+	Disposition struct {
+		AttachedPic int `json:"attached_pic"`
+	}
+	Tags struct{ Filename, Mimetype, Title string }
+}
+
+func probeMedia(ctx context.Context, t tools, path string) (media, error) {
+	var m media
+	err := probe(ctx, t, path, &m, "-show_entries",
+		"stream=index,codec_type,codec_tag_string:stream_disposition=attached_pic:"+
+			"stream_tags=filename,mimetype,title:chapter=id:format=duration")
+	return m, err
+}
+
+// muxers has FFmpeg's name for the format of each file type. FFmpeg would
+// choose one for .m4v that refuses HEVC.
+var muxers = map[string]string{
+	".mp4": "mp4", ".m4v": "mp4", ".mov": "mov", ".mkv": "matroska", ".webm": "webm",
+}
+
+func makeExtend(ctx context.Context, t tools, want length, input, staged string, progress func(float64)) (string, error) {
+	source, err := probeMedia(ctx, t, input)
+	if err != nil {
+		return "", err
+	}
+	muxer := muxers[strings.ToLower(filepath.Ext(input))]
+	if muxer == "mp4" || muxer == "mov" {
+		if err := checkNoHiddenFrames(ctx, t, input); err != nil {
+			return "", err
+		}
+	}
+
+	work := filepath.Dir(staged)
+	seconds, _ := strconv.ParseFloat(source.Format.Duration, 64)
+	plays, total := want.plays, seconds*float64(want.plays)
+	if want.target != 0 {
+		total = want.target.Seconds()
+		if seconds <= 0 {
+			if seconds, err = measure(ctx, t, input); err != nil {
+				return "", err
+			}
+		}
+		if seconds <= 0 {
+			return "", errors.New("its length can't be determined")
+		}
+		if total <= seconds {
+			return "", fmt.Errorf("it already lasts %.2f seconds, and %s isn't longer", seconds, want)
+		}
+		// Not endless: a stream with a single packet, such as cover art,
+		// never reaches the target, and FFmpeg would wait for it. One play
+		// more than needed makes up for an inexact length.
+		plays = int(math.Ceil(total/seconds)) + 1
+	}
+
+	args := []string{
+		"-stream_loop", strconv.Itoa(plays - 1), "-i", fileURL(input),
+		"-map", "0", "-map", "-0:d", "-map_chapters", "-1", "-c", "copy",
+	}
+	if muxer == "matroska" || muxer == "webm" {
+		images, err := reattachImages(ctx, t, input, work, source.Streams)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, images...)
+	}
+	if want.target != 0 {
+		end := strconv.FormatFloat(total, 'f', -1, 64)
+		args = append(args, "-t", end)
+		if source.count("subtitle") > 0 {
+			// A subtitle that starts before the end can last far beyond it.
+			args = append(args, "-bsf:s",
+				`setts=duration=if(gt((PTS+DURATION)*TB\,`+end+`)\,max(`+end+`/TB-PTS\,0)\,DURATION)`)
+		}
+	}
+	args = append(args, "-f", muxer, fileURL(filepath.Base(staged)))
+	if err := runFFmpeg(ctx, t, work, args, fractionOf(total, progress)); err != nil {
+		return "", err
+	}
+
+	result, err := probeMedia(ctx, t, staged)
+	if err != nil {
+		return "", err
+	}
+	// FFmpeg drops some streams without calling it an error, such as an
+	// attached image in a WebM file.
+	for _, kind := range []string{"video", "audio", "subtitle", "attachment"} {
+		if had, has := source.count(kind), result.count(kind); has < had {
+			return "", fmt.Errorf("not every stream can be copied: only %d of %d %s streams were", has, had, kind)
+		}
+	}
+	return leftOut(source, result), nil
+}
+
+func (m media) count(kind string) int {
+	n := 0
+	for _, s := range m.Streams {
+		if s.Type == kind {
+			n++
+		}
+	}
+	return n
+}
+
+// leftOut says what a result lacks (DEC-9). It compares the two files, since
+// FFmpeg makes a new timecode track for some of them.
+func leftOut(source, result media) string {
+	kept := map[string]int{}
+	for _, s := range result.Streams {
+		if s.Type == "data" {
+			kept[s.Tag]++
+		}
+	}
+	tracks := 0
+	for _, s := range source.Streams {
+		switch {
+		case s.Type != "data":
+		case s.Tag == "text" && len(source.Chapters) > 0: // How MP4 stores chapters.
+		case kept[s.Tag] > 0:
+			kept[s.Tag]--
+		default:
+			tracks++
+		}
+	}
+	var parts []string
+	switch {
+	case tracks == 1:
+		parts = append(parts, "1 data track")
+	case tracks > 1:
+		parts = append(parts, fmt.Sprintf("%d data tracks", tracks))
+	}
+	if len(source.Chapters) > len(result.Chapters) {
+		parts = append(parts, "chapters")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "left out " + strings.Join(parts, " and ")
+}
+
+// checkNoHiddenFrames fails for a video trimmed without re-encoding. The
+// frames cut off are still in the file, marked to be decoded but not shown,
+// and a copy only keeps that mark in the first play (DEC-11).
+func checkNoHiddenFrames(ctx context.Context, t tools, input string) error {
+	hidden := false
+	err := runTool(ctx, "", t.ffprobe, []string{
+		"-v", "error", "-select_streams", "V", "-show_entries", "packet=flags", "-of", "csv=p=0", fileURL(input),
+	}, func(flags string) { hidden = hidden || strings.Contains(flags, "D") })
+	if err == nil && hidden {
+		err = errors.New("it was trimmed without re-encoding, and the hidden frames would show at each repeat; re-encode it first")
+	}
+	return err
+}
+
+// measure finds the length in seconds of a file that doesn't state it, as
+// browsers' recordings don't, by reading all of it.
+func measure(ctx context.Context, t tools, input string) (float64, error) {
+	length := 0.0
+	args := []string{"-i", fileURL(input), "-map", "0", "-map", "-0:d", "-c", "copy", "-f", "null", "-"}
+	err := runFFmpeg(ctx, t, "", args, func(seconds float64) { length = seconds })
+	return length, err
+}
+
+// reattachImages returns the arguments that keep a Matroska file's attached
+// images as they are. Copied like other streams, they would become video
+// tracks that play.
+func reattachImages(ctx context.Context, t tools, input, work string, streams []stream) ([]string, error) {
+	extract := []string{"-i", fileURL(input)}
+	var args []string
+	// Attachments that FFmpeg copies itself come first in the output.
+	position := media{Streams: streams}.count("attachment")
+	for _, s := range streams {
+		if s.Type != "video" || s.Disposition.AttachedPic == 0 {
+			continue
+		}
+		selector := "0:" + strconv.Itoa(s.Index)
+		file := fileURL("image" + strconv.Itoa(s.Index))
+		extract = append(extract, "-map", selector, "-c", "copy", "-frames:v", "1", "-f", "image2pipe", file)
+
+		args = append(args, "-map", "-"+selector, "-attach", file)
+		option := "-metadata:s:t:" + strconv.Itoa(position)
+		for _, tag := range [][2]string{
+			{"filename", s.Tags.Filename}, {"mimetype", s.Tags.Mimetype}, {"title", s.Tags.Title},
+		} {
+			if tag[1] != "" {
+				args = append(args, option, tag[0]+"="+tag[1])
+			}
+		}
+		position++
+	}
+	if len(args) == 0 {
+		return nil, nil
+	}
+	return args, runFFmpeg(ctx, t, work, extract, func(float64) {})
 }

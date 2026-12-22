@@ -3,9 +3,11 @@ package ffflow
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -60,6 +62,47 @@ func runTool(ctx context.Context, dir, program string, args []string, line func(
 	err = errors.Join(lines.Err(), cmd.Wait())
 	if err != nil {
 		return &toolError{err: err, diagnostics: strings.TrimSpace(string(stderr))}
+	}
+	return nil
+}
+
+// runFFmpeg runs ffmpeg in dir and reports how many seconds of output it has
+// made so far.
+func runFFmpeg(ctx context.Context, t tools, dir string, args []string, report func(seconds float64)) error {
+	args = append([]string{
+		"-hide_banner", "-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1",
+	}, args...)
+	return runTool(ctx, dir, t.ffmpeg, args, func(line string) {
+		value, ok := strings.CutPrefix(line, "out_time_us=")
+		if !ok {
+			return
+		}
+		if done, err := strconv.ParseFloat(value, 64); err == nil && done > 0 {
+			report(done / 1e6)
+		}
+	})
+}
+
+// fractionOf turns seconds of output into a fraction of the total, which is 0
+// when not known.
+func fractionOf(total float64, progress func(float64)) func(seconds float64) {
+	return func(seconds float64) {
+		if total > 0 {
+			progress(min(seconds/total, 1))
+		}
+	}
+}
+
+// probe has ffprobe describe a file, and decodes its JSON into info.
+func probe(ctx context.Context, t tools, path string, info any, args ...string) error {
+	args = append([]string{"-v", "error", "-of", "json"}, args...)
+	var out strings.Builder
+	err := runTool(ctx, "", t.ffprobe, append(args, fileURL(path)), func(line string) { out.WriteString(line) })
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(out.String()), info); err != nil {
+		return fmt.Errorf("can't read what ffprobe says: %w", err)
 	}
 	return nil
 }
