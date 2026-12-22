@@ -71,7 +71,7 @@ fraction of a second.
 
 *Where:* design.md, *extend*.
 
-## DEC-6: The workflows are cover, extend and yoyo (2026-12)
+## DEC-6: The workflows are cover, extend, yoyo and mute (2026-12)
 
 Short names were chosen over those of the scripts these workflows come from
 (`mp3tomp4`, `video-exponential`, `yoyo`), at the cost of changing existing
@@ -79,6 +79,9 @@ habits and scripts.
 
 Changed 2026-12: a fourth workflow, `remux` (`clean-mux` in the scripts), was
 dropped before it was built, because the maintainer no longer wants it.
+
+Changed 2026-12: `mute` was added, because the maintainer wants to remove the
+audio from videos in the same way.
 
 *Where:* design.md, *Workflows*.
 
@@ -114,11 +117,11 @@ misleading, and repeating them in every play wasn't worth the extra work.
 
 ## DEC-10: Which files count as videos (2026-12)
 
-`extend` and `yoyo` accept the same five extensions: `.mp4`, `.m4v`, `.mov`,
-`.mkv` and `.webm`. AVI was left out as a format of older clips that can't hold
-many current codecs. MPEG-TS (`.ts`, `.mts`, `.m2ts`) was left out because
+`extend`, `yoyo` and `mute` accept the same five extensions: `.mp4`, `.m4v`,
+`.mov`, `.mkv` and `.webm`. AVI was left out as a format of older clips that
+can't hold many current codecs. MPEG-TS (`.ts`, `.mts`, `.m2ts`) was left out because
 repeating it without re-encoding lost frames at each repeat when tried, which
-`extend` can't allow. One list for both commands is easier to remember than one
+`extend` can't allow. One list for all of them is easier to remember than one
 each. More types can be added later without breaking anything.
 
 *Where:* design.md, *Batches*.
@@ -144,3 +147,14 @@ freeze at the turning point until the sound ended, and the result is meant to
 move without a break and to loop.
 
 *Where:* design.md, *yoyo*.
+
+## DEC-13: `mute` also writes videos that have no audio (2026-12)
+
+A video without audio still gets its `_mute` result, a copy, and the file's
+result says that there was no audio. Failing it lost because a folder with one
+silent clip would always end in an error. Skipping it lost because the results
+of a folder would then be incomplete. The cost is the disk space of a copy.
+
+Added 2026-12-22.
+
+*Where:* design.md, *mute*.

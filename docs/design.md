@@ -7,13 +7,14 @@ and internal structure are left to the code and its tests.
 
 ## 1. Workflows
 
-A workflow turns each input file into one output file. There are three (DEC-6):
+A workflow turns each input file into one output file. There are four (DEC-6):
 
 | Command | Input | Output | Default name |
 |---|---|---|---|
 | `cover` | MP3 files and one image | A 1920×1080 H.264 MP4 showing the image, with the MP3 audio copied | `song.mp4` |
 | `extend` | Videos | The video repeated, without re-encoding, in its own format | `clip_8x.mp4`, `clip_10m.mp4` |
 | `yoyo` | Videos | The video forwards, then backwards, as an MP4 | `clip_yoyo.mp4` |
+| `mute` | Videos | The video without its audio, without re-encoding, in its own format | `clip_mute.mp4` |
 
 Every MP4 that `cover` and `yoyo` write has its index at the front (faststart),
 so it can start playing before it is fully downloaded.
@@ -62,23 +63,36 @@ so it can start playing before it is fully downloaded.
 - Reversing holds the decoded clip in memory, so `yoyo` is for short clips. The
   help text says so.
 
+### mute
+
+- Every audio track is removed, not only the first. The rest is copied without
+  re-encoding: video, subtitles, chapters and attached images. A stream that
+  can't be copied fails the file.
+- Data tracks are left out as in `extend`, and the file's result says so
+  (DEC-9). Keeping a starting timecode is not promised.
+- A video that has no audio is written all the same, and its result says that
+  there was none (DEC-13).
+- A file without a real video track fails: attached cover images don't count.
+- The output has the input's file extension.
+
 ## 2. Batches
 
 ### Inputs
 
 - A run takes one or more files and folders, mixed. At least one is required;
   nothing defaults to the current folder.
-- `cover` accepts `.mp3` files. `extend` and `yoyo` accept `.mp4`, `.m4v`,
-  `.mov`, `.mkv` and `.webm` files (DEC-10).
+- `cover` accepts `.mp3` files. The others accept `.mp4`, `.m4v`, `.mov`,
+  `.mkv` and `.webm` files (DEC-10).
 - A folder stands for the files directly inside it that the workflow accepts,
   in name order, matching extensions without regard to case. It is not
   searched recursively. A folder with no such file is an error. The `._` files
   in which macOS keeps metadata on some drives are not media and are left out.
 - A folder leaves out a file that is named as this workflow's result for
   another file in the same folder: `clip_yoyo.mp4` next to `clip.mp4` for
-  `yoyo`, or `clip_8x.mp4` next to `clip.mp4` for `extend`, whatever length is
-  asked for now. Running the same command on a folder again therefore doesn't
-  process its own results. Naming such a file directly does process it.
+  `yoyo`, `clip_mute.mp4` next to `clip.mp4` for `mute`, or `clip_8x.mp4` next
+  to `clip.mp4` for `extend`, whatever length is asked for now. Running the same
+  command on a folder again therefore doesn't process its own results. Naming
+  such a file directly does process it.
 - The same file given twice is processed once.
 
 ### Outputs
@@ -144,8 +158,8 @@ installed is also reported before any work.
 - Work has two steps. **Planning** takes a workflow's options, makes the checks
   in *Batches* and returns a plan listing each input, its output and whether it
   will be skipped. It writes nothing. **Running** takes a context and a plan
-  and returns a result for each file: written, with a note of anything left out;
-  skipped; failed, with its error; or not attempted.
+  and returns a result for each file: written, with a note of anything left out
+  or missing; skipped; failed, with its error; or not attempted.
 - Running repeats the output checks, since files may have changed since
   planning.
 - A caller can receive progress while a plan runs: which file is being
