@@ -134,3 +134,13 @@ alternatives; they lost because nobody wants a video that shows what they cut.
 Added 2026-12-22 in #11.
 
 *Where:* design.md, *extend*.
+
+## DEC-12: `yoyo` fits the sound to the picture (2026-12)
+
+When a clip's sound and picture have different lengths, each direction lasts as
+long as the picture: longer sound is cut, and missing sound becomes silence.
+Keeping all the sound was the alternative. It lost because the picture would
+freeze at the turning point until the sound ended, and the result is meant to
+move without a break and to loop.
+
+*Where:* design.md, *yoyo*.

@@ -48,8 +48,12 @@ so it can start playing before it is fully downloaded.
 ### yoyo
 
 - Each direction keeps every frame, including both endpoints, so the result
-  ends on the first frame and loops. Audio is reversed with the picture; silent
-  input stays silent.
+  ends on the first frame and loops. The way back mirrors the timing of the way
+  there, also when the frame rate varies. Audio is reversed with the picture;
+  silent input stays silent.
+- Each direction lasts as long as the picture. Sound that goes on after it is
+  cut there, and silence fills in where the sound starts later or ends earlier
+  (DEC-12).
 - The first real video track and the first audio track are used. Attached
   cover images are not video tracks; an input with nothing else fails. Other
   tracks, subtitles and chapters are not carried over.
