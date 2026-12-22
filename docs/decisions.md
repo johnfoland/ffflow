@@ -71,10 +71,43 @@ fraction of a second.
 
 *Where:* design.md, *extend*.
 
-## DEC-6: The workflows are cover, remux, extend and yoyo (2026-12)
+## DEC-6: The workflows are cover, extend and yoyo (2026-12)
 
 Short names were chosen over those of the scripts these workflows come from
-(`mp3tomp4`, `clean-mux`, `video-exponential`, `yoyo`), at the cost of changing
-existing habits and scripts.
+(`mp3tomp4`, `video-exponential`, `yoyo`), at the cost of changing existing
+habits and scripts.
+
+Changed 2026-12: a fourth workflow, `remux` (`clean-mux` in the scripts), was
+dropped before it was built, because the maintainer no longer wants it.
 
 *Where:* design.md, *Workflows*.
+
+## DEC-7: Drives without a no-replace move still work (2026-12)
+
+Publishing a result without ever replacing a new file needs a move or link that
+refuses an existing target, which exFAT drives don't offer. There, FFflow checks
+again just before moving, so a file created in that very short moment could be
+replaced. Refusing to write to such drives was the alternative; it lost because
+they are common for media. Every other drive keeps the full guarantee.
+
+*Where:* design.md, *Writing files*.
+
+## DEC-8: A named file of the wrong type refuses the batch (2026-12)
+
+A file named directly whose extension the workflow doesn't accept stops the
+whole batch before anything is written, in every command. Treating it as one
+failed file and going on, as DEC-1 does for a file that turns out to be corrupt,
+was the alternative. A wrong extension is visible up front and is a mistake in
+the request, like a missing file.
+
+*Where:* design.md, *Batches*.
+
+## DEC-9: `extend` leaves out data tracks and chapters (2026-12)
+
+FFmpeg often can't copy data tracks, such as camera telemetry, into a repeated
+video. `extend` leaves them out and says so in the file's result. Failing the
+file lost because it would rule out many camera and phone clips. Chapters are
+left out as `yoyo` does: keeping them for the first play only would be
+misleading, and repeating them in every play wasn't worth the extra work.
+
+*Where:* design.md, *extend*.
