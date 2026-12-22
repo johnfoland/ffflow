@@ -36,3 +36,6 @@ go.work.sum
 
 # Built by `go build ./cmd/ffflow`
 /ffflow
+
+# The relay workflow's local process files
+/.relay/
