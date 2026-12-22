@@ -284,3 +284,28 @@ func TestExtend(t *testing.T) {
 	slices.Sort(after)
 	check(t, 1, after, "extend", "--duration", "2s", "long.mp4", "loops")
 }
+
+func TestYoyo(t *testing.T) {
+	before := clipFolder(t)
+	check(t, 2, before, "yoyo")
+	if out := check(t, 0, before, "yoyo", "--help"); !strings.Contains(out, "memory") {
+		t.Errorf("--help doesn't mention the memory needed: %q", out)
+	}
+	if out := check(t, 0, before, "yoyo", "--dry-run", "clip.mp4", "loops"); !strings.Contains(out, "loops/b_yoyo.mp4") {
+		t.Errorf("--dry-run doesn't name the outputs: %q", out)
+	}
+
+	// One fails; the others are still written.
+	if err := os.WriteFile("loops/a.mkv", []byte("not a video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after := []string{"clip.mp4", "clip_yoyo.mp4", "loops/a.mkv", "loops/b.mov", "loops/b_yoyo.mp4"}
+	if out := check(t, 1, after, "yoyo", "clip.mp4", "loops"); !strings.Contains(out, "loops/a.mkv") {
+		t.Errorf("the output doesn't name the failed file: %q", out)
+	}
+	if err := os.Remove("loops/a.mkv"); err != nil {
+		t.Fatal(err)
+	}
+	// Running it on the folders again makes nothing new.
+	check(t, 0, slices.Delete(after, 2, 3), "yoyo", ".", "loops")
+}
