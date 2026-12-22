@@ -170,8 +170,7 @@ the code site and in the doc that carries the rule.
   library's public API. A `relay:quick` that touches one goes to
   `relay:review` instead of merging itself.
 - **Authority:** `docs/design.md`, then `README.md` and the library's doc
-  comments. The first project creates `docs/design.md`; until then the other
-  two apply.
+  comments.
 - **Status:** `.relay/status.md` (local)
 - **Chunks:** `.relay/chunks/<ID>.md` (local)
 - **Decision log:** `docs/decisions.md`, entries cited as `(DEC-n)`
