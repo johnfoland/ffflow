@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -11,32 +12,74 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// Exit codes (design.md §4).
+const (
+	exitFailed    = 1 // a file failed, or the batch was refused
+	exitUsage     = 2
+	exitCancelled = 130
+)
+
 func main() {
 	os.Exit(run())
 }
 
 func run() int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	// Cobra prints the error itself.
-	if err := newRootCmd(buildVersion()).ExecuteContext(ctx); err != nil {
-		return 1
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// Closing the terminal cancels too, unless nohup asked to survive that.
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
 	}
-	return 0
+	ctx, stop := signal.NotifyContext(context.Background(), signals...)
+	defer stop()
+	// Losing the reader of our output ("ffflow … | head") must not end the
+	// process before it has cleaned up.
+	signal.Ignore(syscall.SIGPIPE)
+
+	cmd := newRootCmd(buildVersion())
+	err := cmd.ExecuteContext(ctx)
+	if err == nil {
+		return 0
+	}
+	var failed *runError
+	if !errors.As(err, &failed) {
+		cmd.PrintErrf("Error: %v\nRun 'ffflow --help' for usage.\n", err)
+		return exitUsage
+	}
+	if !failed.shown {
+		cmd.PrintErrf("Error: %v\n", err)
+	}
+	if errors.Is(err, context.Canceled) {
+		return exitCancelled
+	}
+	return exitFailed
 }
 
+// runError is an error from the work itself. Every other error a command
+// returns is a mistake on the command line.
+type runError struct {
+	error
+	shown bool // The user has already been told.
+}
+
+func (e *runError) Unwrap() error { return e.error }
+
 func newRootCmd(version string) *cobra.Command {
-	return &cobra.Command{
-		Use:          "ffflow",
-		Short:        "Run FFmpeg workflows",
-		Version:      version,
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
+	cmd := &cobra.Command{
+		Use:   "ffflow",
+		Short: "Run FFmpeg workflows",
+		Long: `Run FFmpeg workflows on many files at once.
+
+FFflow needs ffmpeg and ffprobe, version 5.1 or later, on PATH.`,
+		Version:       version,
+		Args:          cobra.NoArgs,
+		SilenceUsage:  true,
+		SilenceErrors: true, // run prints them.
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
 		},
 	}
+	cmd.AddCommand(newCoverCmd())
+	return cmd
 }
 
 // buildVersion returns the module version Go recorded in the binary: the

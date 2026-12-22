@@ -1,0 +1,40 @@
+package ffflow_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+
+	"github.com/johnfoland/ffflow"
+)
+
+// Turn a folder of MP3 files into videos, printing progress.
+func Example() {
+	plan, err := ffflow.PlanCover(ffflow.CoverOptions{
+		Image: "art.png",
+		Batch: ffflow.Batch{Inputs: []string{"album"}, OutputDir: "videos"},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	results, err := plan.Run(context.Background(), func(p ffflow.Progress) {
+		fmt.Printf("%d/%d %s %.0f%%\n", p.Index+1, p.Total, p.Input, 100*p.Fraction)
+	})
+	for _, r := range results {
+		fmt.Println(r.Input, r.Status)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+// A mistake in the request is reported before anything is written.
+func ExamplePlanCover() {
+	_, err := ffflow.PlanCover(ffflow.CoverOptions{
+		Batch: ffflow.Batch{Inputs: []string{"song.mp3"}},
+	})
+	var refused *ffflow.RefusedError
+	fmt.Println(errors.As(err, &refused), err)
+	// Output: true no image given
+}
