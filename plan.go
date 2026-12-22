@@ -73,8 +73,8 @@ type format struct {
 	// type is fixed by its extension.
 	outputName func(input string) string
 	// sources gives the names of the files that a file of this name could be
-	// the workflow's result for, or none. It is nil when a result is never
-	// accepted as an input.
+	// the workflow's result for, or none. The case of their extensions doesn't
+	// matter. It is nil when a result is never accepted as an input.
 	sources func(name string) []string
 }
 
@@ -185,12 +185,12 @@ func findInFolder(dir string, f format) ([]string, error) {
 			continue
 		}
 		names = append(names, entry.Name())
-		present[entry.Name()] = true
+		present[lowerExt(entry.Name())] = true
 	}
 	var files []string
 	for _, name := range names {
 		// Results of earlier runs are not inputs (design.md §2).
-		if f.sources != nil && slices.ContainsFunc(f.sources(name), func(source string) bool { return present[source] }) {
+		if f.sources != nil && slices.ContainsFunc(f.sources(name), func(source string) bool { return present[lowerExt(source)] }) {
 			continue
 		}
 		path := inDir(dir, name)
@@ -314,6 +314,11 @@ func statAll(paths []string) []os.FileInfo {
 func splitExt(name string) (stem, ext string) {
 	ext = filepath.Ext(name)
 	return strings.TrimSuffix(name, ext), ext
+}
+
+func lowerExt(name string) string {
+	stem, ext := splitExt(name)
+	return stem + strings.ToLower(ext)
 }
 
 func hasExt(path, ext string) bool {

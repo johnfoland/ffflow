@@ -405,3 +405,73 @@ func TestPlanExtendRefuses(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanYoyo(t *testing.T) {
+	folder := ffflow.Batch{Inputs: []string{"."}}
+	tests := []struct {
+		name  string
+		files []string
+		batch ffflow.Batch
+		want  []string
+	}{
+		{
+			name:  "every accepted type, always giving an MP4",
+			files: []string{"a.mp4", "b.M4V", "c.mov", "d.mkv", "e.webm", "f.avi", "._a.mp4"},
+			batch: folder,
+			want: []string{
+				"./a.mp4 > ./a_yoyo.mp4", "./b.M4V > ./b_yoyo.mp4", "./c.mov > ./c_yoyo.mp4",
+				"./d.mkv > ./d_yoyo.mp4", "./e.webm > ./e_yoyo.mp4",
+			},
+		},
+		{
+			name:  "earlier results in a folder",
+			files: []string{"a.mov", "a_yoyo.mp4", "b.MOV", "b_yoyo.mp4", "c.webm", "c_yoyo.mp4"},
+			batch: folder,
+			want: []string{
+				"./a.mov > ./a_yoyo.mp4 (skip)", "./b.MOV > ./b_yoyo.mp4 (skip)", "./c.webm > ./c_yoyo.mp4 (skip)",
+			},
+		},
+		{
+			name:  "names in a folder that only look like results",
+			files: []string{"a.mov", "a_yoyo.mov", "b_yoyo.mp4"},
+			batch: folder,
+			want: []string{
+				"./a.mov > ./a_yoyo.mp4", "./a_yoyo.mov > ./a_yoyo_yoyo.mp4", "./b_yoyo.mp4 > ./b_yoyo_yoyo.mp4",
+			},
+		},
+		{
+			name:  "an earlier result named directly",
+			files: []string{"a.mov", "a_yoyo.mp4"},
+			batch: ffflow.Batch{Inputs: []string{"a_yoyo.mp4"}},
+			want:  []string{"a_yoyo.mp4 > a_yoyo_yoyo.mp4"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			planFolder(t, tt.files...)
+			plan, err := ffflow.PlanYoyo(ffflow.YoyoOptions{Batch: tt.batch})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := describe(plan.Items()); !slices.Equal(got, tt.want) {
+				t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(tt.want, "\n"))
+			}
+		})
+	}
+}
+
+func TestPlanYoyoRefuses(t *testing.T) {
+	for name, batch := range map[string]ffflow.Batch{
+		"a named file of the wrong type":  {Inputs: []string{"a.mov", "old.avi"}},
+		"an output in another format":     {Inputs: []string{"a.mov"}, Output: "loop.mov"},
+		"two inputs with the same output": {Inputs: []string{"a.mov", "a.mkv"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			planFolder(t, "a.mov", "a.mkv", "old.avi")
+			_, err := ffflow.PlanYoyo(ffflow.YoyoOptions{Batch: batch})
+			if refused := (*ffflow.RefusedError)(nil); !errors.As(err, &refused) {
+				t.Errorf("got error %v, want a RefusedError", err)
+			}
+		})
+	}
+}

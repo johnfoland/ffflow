@@ -6,8 +6,9 @@
 FFmpeg workflows as a CLI, a TUI and a Go library, for people who run the same
 FFmpeg jobs often enough to want them as one command.
 
-FFflow is at the start of its development. It has two workflows, `cover` and
-`extend`; a third is designed in [docs/design.md](docs/design.md).
+FFflow is at the start of its development. It has three workflows, `cover`,
+`extend` and `yoyo`, as a command and a Go library; the TUI doesn't exist yet.
+What it promises is written down in [docs/design.md](docs/design.md).
 
 ## Install
 
@@ -63,6 +64,31 @@ exactly one of three ways:
 - A folder leaves out the results of earlier runs, whatever their length:
   `clip_8x.mp4` when `clip.mp4` is there too. Name such a file to extend it.
 
+### `yoyo`: forwards, then backwards
+
+```sh
+ffflow yoyo clip.mov loops/
+```
+
+This makes `clip_yoyo.mp4`, which plays `clip.mov` forwards and then backwards,
+sound included, and does the same for every video in `loops/`. It accepts the
+same types as `extend`, and always writes an MP4, re-encoded as H.264 and AAC.
+
+- It is for short clips: reversing holds the whole decoded clip in memory. A
+  second of 1080p video at 30 frames per second takes about 100 MB.
+- Every frame is kept in both directions, with its timing, so the result ends on
+  the first frame and loops.
+- Each direction lasts as long as the picture. Sound that goes on after it is
+  cut, and silence fills in where the sound starts later or ends earlier. A
+  silent video stays silent.
+- Only the first video track and the first audio track are used. Other tracks,
+  subtitles and chapters are left out, and a file without a video track fails.
+- A picture with an odd width or height gets one more row or column of pixels,
+  which H.264 needs.
+- A folder leaves out the results of earlier runs: `clip_yoyo.mp4` when
+  `clip.mov`, or another video named `clip`, is there too. Name such a file to
+  use it.
+
 ### Flags for every workflow
 
 | Flag | Effect |
@@ -94,8 +120,8 @@ refused, 2 for wrong usage, and 130 when cancelled.
 ### Library
 
 Everything the command does is in the Go package
-`github.com/johnfoland/ffflow`: `PlanCover` and `PlanExtend` check a batch, and
-`Plan.Run` runs it. See `go doc github.com/johnfoland/ffflow`.
+`github.com/johnfoland/ffflow`: `PlanCover`, `PlanExtend` and `PlanYoyo` check a
+batch, and `Plan.Run` runs it. See `go doc github.com/johnfoland/ffflow`.
 
 ## Development
 
