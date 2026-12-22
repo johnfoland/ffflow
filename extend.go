@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -141,7 +142,7 @@ func extendSources(name string) []string {
 	return []string{stem[:i] + ext}
 }
 
-// media is what extending needs to know about a file.
+// media is what a workflow needs to know about a file.
 type media struct {
 	Streams  []stream
 	Chapters []struct{}
@@ -235,14 +236,30 @@ func makeExtend(ctx context.Context, t tools, want length, input, staged string,
 	if err != nil {
 		return "", err
 	}
-	// FFmpeg drops some streams without calling it an error, such as an
-	// attached image in a WebM file.
-	for _, kind := range []string{"video", "audio", "subtitle", "attachment"} {
-		if had, has := source.count(kind), result.count(kind); has < had {
-			return "", fmt.Errorf("not every stream can be copied: only %d of %d %s streams were", has, had, kind)
-		}
+	if err := checkCopied(source, result, "video", "audio", "subtitle", "attachment"); err != nil {
+		return "", err
 	}
 	return leftOut(source, result), nil
+}
+
+// checkCopied fails when a result has fewer streams of one of the kinds than
+// its source. FFmpeg drops some without calling it an error, such as an
+// attached image in a WebM file.
+func checkCopied(source, result media, kinds ...string) error {
+	for _, kind := range kinds {
+		if had, has := source.count(kind), result.count(kind); has < had {
+			return fmt.Errorf("not every stream can be copied: only %d of %d %s streams were", has, had, kind)
+		}
+	}
+	return nil
+}
+
+// hasVideo reports whether there is a video track. An attached image, such as
+// a cover, isn't one.
+func (m media) hasVideo() bool {
+	return slices.ContainsFunc(m.Streams, func(s stream) bool {
+		return s.Type == "video" && s.Disposition.AttachedPic == 0
+	})
 }
 
 func (m media) count(kind string) int {
