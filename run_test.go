@@ -123,7 +123,8 @@ func checkCover(t *testing.T, input, output string) {
 	}
 	videoLength, _ := strconv.ParseFloat(video.Duration, 64)
 	audioLength, _ := strconv.ParseFloat(audio.Duration, 64)
-	if audioLength == 0 || math.Abs(videoLength-audioLength) > 0.15 {
+	// The picture may stay a few frames longer, but not end first.
+	if extra := videoLength - audioLength; audioLength == 0 || extra < -0.001 || extra > 0.15 {
 		t.Errorf("%q has %gs of video for %gs of audio", output, videoLength, audioLength)
 	}
 
@@ -311,6 +312,52 @@ func TestRunCoverOverwrites(t *testing.T) {
 	checkNoTemporaryFiles(t)
 }
 
+// Without a header that states it, FFprobe guesses the length of an MP3 from
+// the bit rate at its start: too short when that is high, too long when low.
+func TestRunCoverUnknownLength(t *testing.T) {
+	mediaFolder(t)
+	const noise, tone = "anoisesrc=duration=3:amplitude=0.5", "sine=duration=3"
+	for name, parts := range map[string][2]string{"short.mp3": {noise, tone}, "long.mp3": {tone, noise}} {
+		tool(t, "ffmpeg", "-f", "lavfi", "-i", parts[0], "-f", "lavfi", "-i", parts[1],
+			"-filter_complex", "concat=v=0:a=1", "-c:a", "libmp3lame", "-q:a", "4", "-write_xing", "0", name)
+		guess := strings.TrimSpace(string(tool(t, "ffprobe", "-show_entries", "format=duration", "-of", "csv=p=0", name)))
+		if seconds, err := strconv.ParseFloat(guess, 64); err != nil || math.Abs(seconds-6) < 1 {
+			t.Fatalf("FFprobe gives %q as the length of %s; the test needs a wrong one", guess, name)
+		}
+	}
+	makeImage(t, "art.png", "blue", "64x64")
+	if _, err := planCover(t, "art.png", ffflow.Batch{Inputs: []string{"."}}).Run(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	checkCover(t, "short.mp3", "short.mp4")
+	checkCover(t, "long.mp3", "long.mp4")
+}
+
+// Only the first frame of an animated image is shown.
+func TestRunCoverAnimatedImage(t *testing.T) {
+	mediaFolder(t)
+	for _, format := range []string{"gif", "apng"} {
+		makeMP3(t, format+".mp3", 0.5)
+		// Blue first, then two seconds of red.
+		image := format + ".image"
+		tool(t, "ffmpeg", "-f", "lavfi", "-i", "color=c=red:s=64x64:r=25:d=2,format=rgb24,"+
+			"drawbox=color=blue:t=fill:enable='eq(n,0)'", "-f", format, image)
+		if _, err := planCover(t, image, ffflow.Batch{Inputs: []string{format + ".mp3"}}).Run(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		checkCover(t, format+".mp3", format+".mp4")
+
+		// One pixel of each frame.
+		pixels := tool(t, "ffmpeg", "-i", format+".mp4", "-vf", "crop=2:2,scale=1:1,format=rgb24", "-f", "rawvideo", "-")
+		for i, pixel := range slices.Collect(slices.Chunk(pixels, 3)) {
+			if pixel[0] > 30 || pixel[1] > 30 || pixel[2] < 225 {
+				t.Errorf("%s: frame %d has color %v, want the blue of the image's first frame", format, i, pixel)
+				break
+			}
+		}
+	}
+}
+
 // An MP4 can't hold MP3 audio below 16 kHz (DEC-14).
 func TestRunCoverLowSampleRate(t *testing.T) {
 	mediaFolder(t)
@@ -383,5 +430,58 @@ func TestRunCoverCancelled(t *testing.T) {
 	}
 	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Errorf("ffmpeg (process %d) is still there: %v", pid, err)
+	}
+}
+
+// The audio is measured before FFmpeg starts.
+func TestRunCoverCancelledWhileMeasuring(t *testing.T) {
+	mediaFolder(t)
+	makeMP3(t, "a.mp3", 0.2)
+	write(t, "a.mp4", "old")
+	makeImage(t, "art.png", "blue", "64x64")
+
+	// A stand-in for ffprobe passes its process ID through a named pipe when
+	// it is to measure, then goes on until it is killed.
+	ffprobe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	started := filepath.Join(bin, "started")
+	if err := syscall.Mkfifo(started, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *packet=*) echo $$ > '%s'; exec sleep 60;; esac\nexec '%s' \"$@\"\n",
+		started, ffprobe)
+	if err := os.WriteFile(filepath.Join(bin, "ffprobe"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	id := make(chan string, 1)
+	go func() {
+		content, _ := os.ReadFile(started)
+		id <- strings.TrimSpace(string(content))
+		cancel()
+	}()
+	plan := planCover(t, "art.png", ffflow.Batch{Inputs: []string{"a.mp3"}, Overwrite: true})
+	results, err := plan.Run(ctx, nil)
+
+	if got := statuses(results); got != "not attempted" {
+		t.Fatalf("got %s and error %v; want not attempted", got, err)
+	}
+	if failure := (*ffflow.FileError)(nil); !errors.Is(err, context.Canceled) || errors.As(err, &failure) {
+		t.Errorf("got error %v, want only context.Canceled", err)
+	}
+	checkContent(t, "a.mp4", "old")
+	checkNoTemporaryFiles(t)
+	pid, err := strconv.Atoi(<-id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("ffprobe (process %d) is still there: %v", pid, err)
 	}
 }
