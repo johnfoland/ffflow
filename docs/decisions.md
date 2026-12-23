@@ -168,9 +168,11 @@ the picture shows, but the sound is missing. Such a file therefore fails, with a
 message that says why. Re-encoding the audio was ruled out, because `cover`
 promises a copy.
 
-AVFoundation leaves out the sound of `cover`'s other videos too, whatever their
-sample rate (#24). Settling that may reopen this entry.
+The low rate isn't what silences them: AVFoundation leaves out the sound of
+`cover`'s other videos too, at every sample rate the standard allows (#24).
+Settling that may reopen this entry. Both were checked on macOS 27.3 with FFmpeg
+8.1.2.
 
-Added 2026-12-23 in #8.
+Added 2026-12-23 in #25.
 
 *Where:* design.md, *cover*.

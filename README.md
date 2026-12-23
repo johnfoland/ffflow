@@ -37,8 +37,8 @@ the audio is copied without re-encoding. Artwork inside the MP3 is not used.
 
 The image is given with `--image`, which is required.
 
-An MP3 with a sample rate below 16 kHz, as some voice recordings have, fails: an
-MP4 can't hold it. Convert it to a higher rate first.
+An MP3 with a sample rate below 16 kHz, as some voice recordings have, fails: the
+MP4 standard doesn't allow it. Convert it to a higher rate first.
 
 ### `extend`: longer videos from short ones
 
