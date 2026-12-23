@@ -25,6 +25,8 @@ so it can start playing before it is fully downloaded.
 - The whole image is shown undistorted, with black bars where it isn't 16:9
   (DEC-4).
 - The video lasts as long as the audio. Artwork embedded in the MP3 is not used.
+- An MP3 with a sample rate below 16 kHz fails: the MP4 standard doesn't allow
+  it, and the audio is never re-encoded (DEC-14).
 
 ### extend
 

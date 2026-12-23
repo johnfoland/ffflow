@@ -158,3 +158,19 @@ of a folder would then be incomplete. The cost is the disk space of a copy.
 Added 2026-12-22.
 
 *Where:* design.md, *mute*.
+
+## DEC-14: `cover` fails on MP3 files below 16 kHz (2026-12)
+
+The MP4 standard has no MP3 audio below 16 kHz, as some voice recordings have.
+FFmpeg can copy it all the same with `-strict -1`, which was preferred as long
+as the result plays in macOS's own player framework, AVFoundation. It doesn't:
+the picture shows, but the sound is missing. Such a file therefore fails, with a
+message that says why. Re-encoding the audio was ruled out, because `cover`
+promises a copy.
+
+AVFoundation leaves out the sound of `cover`'s other videos too, whatever their
+sample rate (#24). Settling that may reopen this entry.
+
+Added 2026-12-23 in #8.
+
+*Where:* design.md, *cover*.

@@ -311,6 +311,30 @@ func TestRunCoverOverwrites(t *testing.T) {
 	checkNoTemporaryFiles(t)
 }
 
+// An MP4 can't hold MP3 audio below 16 kHz (DEC-14).
+func TestRunCoverLowSampleRate(t *testing.T) {
+	mediaFolder(t)
+	for _, rate := range []string{"8000", "12000", "16000"} {
+		tool(t, "ffmpeg", "-f", "lavfi", "-i", "sine=duration=0.5", "-ar", rate, "-c:a", "libmp3lame", rate+".mp3")
+	}
+	makeImage(t, "art.png", "blue", "64x64")
+	plan := planCover(t, "art.png", ffflow.Batch{Inputs: []string{"8000.mp3", "12000.mp3", "16000.mp3"}})
+	results, err := plan.Run(t.Context(), nil)
+	if got, want := statuses(results), "failed, failed, written"; got != want {
+		t.Fatalf("got %s; want %s\n%v", got, want, err)
+	}
+	for _, result := range results[:2] {
+		// Without diagnostics, the cause is FFflow's own and not FFmpeg's.
+		var failure *ffflow.FileError
+		if !errors.As(result.Err, &failure) || failure.Diagnostics != "" ||
+			!strings.Contains(failure.Err.Error(), strings.TrimSuffix(result.Input, ".mp3")+" Hz") {
+			t.Errorf("got error %v, want one that names the sample rate", result.Err)
+		}
+	}
+	checkCover(t, "16000.mp3", "16000.mp4")
+	checkNoTemporaryFiles(t)
+}
+
 func TestRunCoverCancelled(t *testing.T) {
 	mediaFolder(t)
 	makeMP3(t, "1.mp3", 0.2)
