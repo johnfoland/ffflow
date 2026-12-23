@@ -139,7 +139,9 @@ installed is also reported before any work.
 - Inputs are never modified.
 - An output appears under its final name only once it is complete. Work happens
   in a temporary folder beside the destination, which is removed on success,
-  failure and cancellation.
+  failure and cancellation. Only when `extend` reads an input whose name has a
+  line break does it also use the system's temporary folder, for a link to that
+  input, removed in the same way.
 - When overwriting, the old file stays intact until the new one replaces it in
   one step. When not overwriting, a file that appears at the destination during
   the run is never replaced; that input fails instead. Some drives, such as

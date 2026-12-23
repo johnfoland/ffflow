@@ -186,4 +186,6 @@ long as the whole file was the alternative, and keeps everything. It lost becaus
 the picture froze at every repeat until the longest track ended. `yoyo` already
 fits the sound to the picture in the same way (DEC-12).
 
+Added 2026-12-23 in #30.
+
 *Where:* design.md, *extend*.
