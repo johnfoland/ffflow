@@ -5,11 +5,14 @@ package ffflow_test
 import (
 	"bytes"
 	"cmp"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -423,6 +426,154 @@ func TestRunExtendMetadata(t *testing.T) {
 		before, after := describe(name+ext), describe(name+"_2x"+ext)
 		if before != after || !strings.Contains(before, "deu") {
 			t.Errorf("%s: got %s\nwant %s", ext, after, before)
+		}
+	}
+}
+
+// trackSize adds up the sizes of a track's packets.
+func trackSize(t *testing.T, path, track string) int {
+	t.Helper()
+	total := 0
+	out := tool(t, "ffprobe", "-select_streams", track, "-show_entries", "packet=size", "-of", "default=nk=1:nw=1", "file:"+path)
+	for _, field := range strings.Fields(string(out)) {
+		size, err := strconv.Atoi(field)
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += size
+	}
+	return total
+}
+
+// A MOV file only holds blocks of PCM sound, which FFmpeg can split into other
+// packets than the input's, and it leaves empty packets out.
+func TestRunExtendRegroupedPackets(t *testing.T) {
+	mediaFolder(t)
+	ffmpeg(t, "-f", "lavfi", "-i", "testsrc=s=64x64:r=30000/1001:d=4", "-f", "lavfi", "-i", "sine=r=48000:d=4.2",
+		"-af", "asetnsamples=n=1601:p=0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "pcm.mov")
+	// One frame gets the next one's data as well, which leaves that one empty.
+	ffmpeg(t, "-i", "pcm.mov", "-t", "1", "-an", "-c:v", "mjpeg", "whole.mov")
+	content, err := os.ReadFile("whole.mov")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sizes := content[bytes.Index(content, []byte("stsz"))+16:]
+	first, second := binary.BigEndian.Uint32(sizes[4*7:]), binary.BigEndian.Uint32(sizes[4*8:])
+	binary.BigEndian.PutUint32(sizes[4*7:], 0)
+	binary.BigEndian.PutUint32(sizes[4*8:], first+second)
+	write(t, "empty.mov", string(content))
+
+	// MP4 files hold these packets of E-AC-3 in pairs, and an odd one at the end
+	// is lost.
+	ffmpeg(t, "-f", "lavfi", "-i", "testsrc=s=64x64:r=25:d=1", "-f", "lavfi", "-i", "sine=r=48000:d=1.2", "-ac", "2",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "eac3", "-b:a", "2000k", "pairs.mp4")
+
+	const plays = 5
+	results, _ := runExtend(t, ffflow.ExtendOptions{Times: plays}, "pcm.mov", "empty.mov", "pairs.mp4")
+	for _, r := range results {
+		if r.Err != nil {
+			t.Error(r.Err)
+			continue
+		}
+		if got, want := trackSize(t, r.Output, "v"), plays*trackSize(t, r.Input, "v"); got != want {
+			t.Errorf("%s has %d bytes of video, want %d", r.Output, got, want)
+		}
+	}
+	if t.Failed() {
+		return
+	}
+	// 120 frames, and 2 bytes for each sample of sound.
+	const packet = 1601. / 48000
+	if got, want := float64(trackSize(t, results[0].Output, "a"))/2/48000, plays*120*1.001/30; math.Abs(got-want) > packet {
+		t.Errorf("there is %.3fs of sound, want %.3fs", got, want)
+	}
+}
+
+// Without a video track, the first audio track is what repeats, wherever it is
+// in the file. A file with only subtitles repeats those as they are.
+func TestRunExtendWithoutVideo(t *testing.T) {
+	mediaFolder(t)
+	write(t, "sub.srt", "1\n00:00:00,200 --> 00:00:00,900\none\n\n2\n00:00:00,400 --> 00:00:00,600\ntwo\n")
+	for ext, codec := range map[string]string{".mkv": "srt", ".mp4": "mov_text"} {
+		ffmpeg(t, "-i", "sub.srt", "-f", "lavfi", "-i", "sine=r=48000:d=2", "-map", "0", "-map", "1",
+			"-c:s", codec, "-c:a", "aac", "sound"+ext)
+	}
+	ffmpeg(t, "-i", "sub.srt", "-c:s", "srt", "subtitles.mkv")
+	results, err := runExtend(t, ffflow.ExtendOptions{Times: 3}, "sound.mkv", "sound.mp4", "subtitles.mkv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range results[:2] {
+		packets := spans(t, r.Output, "a")
+		if got := packets[len(packets)-1].end - packets[0].start; math.Abs(got-6) > 0.1 {
+			t.Errorf("%s has %.3fs of sound, want 6s", r.Output, got)
+		}
+	}
+	want := []span{{0.2, 0.9}, {0.4, 0.6}, {0.9, 1.6}, {1.1, 1.3}, {1.6, 2.3}, {1.8, 2.0}}
+	got := spans(t, results[2].Output, "s")
+	if !slices.EqualFunc(got, want, func(a, b span) bool {
+		return math.Abs(a.start-b.start) < 0.002 && math.Abs(a.end-b.end) < 0.002
+	}) {
+		t.Errorf("got subtitles at %v, want %v", got, want)
+	}
+}
+
+// Nothing adds up when a file rounds its length to a millisecond, or counts time
+// in few ticks a second, which FFmpeg 5.1 has filters count in others.
+func TestRunExtendExactLength(t *testing.T) {
+	mediaFolder(t)
+	// This has 42 frames, and says that it lasts 1.401 s.
+	ffmpeg(t, "-f", "lavfi", "-i", "testsrc=s=64x64:r=30000/1001", "-frames:v", "42", "-bf", "2",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "rounded.mp4")
+	ffmpeg(t, "-f", "lavfi", "-i", "testsrc=s=64x64:r=30", "-frames:v", "42",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-video_track_timescale", "600", "ticks.mov")
+	const plays = 30
+	results, err := runExtend(t, ffflow.ExtendOptions{Times: plays}, "rounded.mp4", "ticks.mov")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, length := range []float64{42 * 1.001 / 30, 1.4} {
+		frames := spans(t, results[i].Output, "v")
+		if len(frames) != 42*plays {
+			t.Fatalf("%s has %d frames, want %d", results[i].Output, len(frames), 42*plays)
+		}
+		if got, want := frames[42*(plays-1)].start-frames[0].start, (plays-1)*length; math.Abs(got-want) > 0.001 {
+			t.Errorf("the last play of %s starts at %.4fs, want %.4fs", results[i].Output, got, want)
+		}
+	}
+}
+
+// A file fails when FFmpeg doesn't read the same packets in every play. Here, it
+// is given a file that lacks one instead of the input for the second play.
+func TestRunExtendPlaysDiffer(t *testing.T) {
+	mediaFolder(t)
+	real, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// In long.mp4, sound left out after the picture makes up for the packet.
+	ffmpeg(t, "-f", "lavfi", "-i", "testsrc=s=64x64:r=25:d=1", "-f", "lavfi", "-i", "sine=r=48000:d=1.5",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "long.mp4")
+	ffmpeg(t, "-i", "long.mp4", "-t", "1", "-c:v", "copy", "-c:a", "aac", "video.mp4")
+	ffmpeg(t, "-i", "long.mp4", "-t", "1", "-c:v", "copy", "-c:a", "pcm_s16le", "pcm.mov")
+	inputs := []string{"long.mp4", "pcm.mov", "video.mp4"}
+	for input, track := range map[string]string{"long.mp4": "a", "pcm.mov": "a", "video.mp4": "v"} {
+		ffmpeg(t, "-i", input, "-c", "copy", "-bsf:"+track, "noise=drop='eq(n,9)'", "lacking-"+input)
+	}
+	folder, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, "bin/ffmpeg", fmt.Sprintf("#!/bin/sh\n"+
+		"[ ! -f list ] || { sed '4s|/\\([^/]*\\)$|/lacking-\\1|' list >list2 && mv list2 list; }\nexec '%s' \"$@\"\n", real))
+	if err := os.Chmod("bin/ffmpeg", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Join(folder, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	results, _ := runExtend(t, ffflow.ExtendOptions{Times: 3}, inputs...)
+	for _, r := range results {
+		if r.Err == nil || !strings.Contains(r.Err.Error(), "same way in every play") {
+			t.Errorf("%s: got %s and error %v", r.Input, r.Status, r.Err)
 		}
 	}
 }

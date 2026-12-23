@@ -222,12 +222,12 @@ func makeExtend(ctx context.Context, t tools, want length, input, staged string,
 
 	work := filepath.Dir(staged)
 	plays, target := want.plays, want.target.Seconds()
-	total := picture.length * float64(plays)
+	total := picture.at + picture.length*float64(plays)
 	if target != 0 {
-		if target <= picture.length+1e-6 {
-			return "", fmt.Errorf("it already lasts %.2f seconds, and %s isn't longer", picture.length, want)
+		if once := picture.at + picture.length; target <= once+1e-6 {
+			return "", fmt.Errorf("it already lasts %.2f seconds, and %s isn't longer", once, want)
 		}
-		plays, total = int(math.Ceil(target/picture.length)), target
+		plays, total = int(math.Ceil((target-picture.at)/picture.length)), target
 	}
 
 	single, remove, err := singleLine(input)
@@ -238,13 +238,17 @@ func makeExtend(ctx context.Context, t tools, want length, input, staged string,
 	if err := writeList(filepath.Join(work, "list"), single, plays, tracks); err != nil {
 		return "", err
 	}
+	scaled, err := filtersOutput(ctx, t, input, work, muxer, tracks)
+	if err != nil {
+		return "", err
+	}
 	// The first input is the plays. The second one has what doesn't repeat.
 	args := []string{
 		"-f", "concat", "-safe", "0", "-auto_convert", "0", "-i", fileURL("list"), "-i", fileURL(input),
 		"-map_metadata", "1", "-map_chapters", "-1", "-c", "copy", "-copyinkf",
 	}
 	var repeats []repeat
-	kept := map[int]int{} // The number of packets to expect, by output stream.
+	comparisons := map[int]*comparison{} // By output stream.
 	position := 0
 	for _, s := range source.Streams {
 		number := strconv.Itoa(position)
@@ -253,11 +257,14 @@ func makeExtend(ctx context.Context, t tools, want length, input, staged string,
 			continue
 		case i >= 0 && len(tracks[i].packets) > 0:
 			r := newRepeat(tracks[i], picture)
+			if scaled {
+				r.scale = r.base / r.outputBase(muxer)
+			}
 			filters, count := r.filters(plays, target)
 			args = append(args, "-map", "0:"+strconv.Itoa(s.Index), "-bsf:"+number, filters,
 				"-disposition:"+number, s.dispositions())
 			if count >= 0 {
-				kept[position] = count
+				comparisons[position] = newComparison(&r, count, muxer)
 			}
 			repeats = append(repeats, r)
 		default:
@@ -284,23 +291,26 @@ func makeExtend(ctx context.Context, t tools, want length, input, staged string,
 	if err := checkCopied(source, result, "video", "audio", "subtitle", "attachment"); err != nil {
 		return "", err
 	}
-	// The filters count packets, so the timing is wrong if FFmpeg didn't read
-	// the same ones in every play, as could happen with a damaged file.
-	made := map[int]int{}
 	err = runTool(ctx, "", t.ffprobe, []string{
-		"-v", "error", "-show_entries", "packet=stream_index", "-of", "csv=p=0", fileURL(staged),
+		"-v", "error", "-show_entries", "packet=stream_index,size", "-of", "compact=p=0:nk=1", fileURL(staged),
 	}, func(line string) {
-		number, _, _ := strings.Cut(line, ",")
-		if index, err := strconv.Atoi(number); err == nil {
-			made[index]++
+		// FFprobe can add empty fields and lines.
+		fields := strings.Split(line, "|")
+		if len(fields) < 2 {
+			return
+		}
+		index, err := strconv.Atoi(fields[0])
+		if c := comparisons[index]; err == nil && c != nil {
+			size, _ := strconv.Atoi(fields[1])
+			c.add(size)
 		}
 	})
 	if err != nil {
 		return "", err
 	}
-	for index, want := range kept {
-		if made[index] != want {
-			return "", fmt.Errorf("its %s track gave %d packets instead of %d", result.Streams[index].Type, made[index], want)
+	for index, c := range comparisons {
+		if !c.same() {
+			return "", fmt.Errorf("its %s track wasn't read the same way in every play; the file may be damaged", result.Streams[index].Type)
 		}
 	}
 	return joinNotes(leftOut(source, result), cutOff(repeats)), nil

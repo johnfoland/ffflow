@@ -37,7 +37,8 @@ so it can start playing before it is fully downloaded.
   in a file without one, the first audio track. All three ways of giving the
   length count in plays of that length. Sound, subtitles and other video tracks
   are cut where the picture ends, and where it starts when they start earlier.
-  Missing sound isn't filled in.
+  Missing sound isn't filled in. A file with only subtitles repeats everything
+  from the start of the first one to the end of the last one.
 - The picture never waits for another track, and nothing drifts, however often it
   repeats. Sound can only be cut between its packets, so it can be off by up to
   about half a packet, a few hundredths of a second, at any repeat.
