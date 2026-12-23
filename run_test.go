@@ -123,7 +123,8 @@ func checkCover(t *testing.T, input, output string) {
 	}
 	videoLength, _ := strconv.ParseFloat(video.Duration, 64)
 	audioLength, _ := strconv.ParseFloat(audio.Duration, 64)
-	if audioLength == 0 || math.Abs(videoLength-audioLength) > 0.15 {
+	// The picture may stay a few frames longer, but not end first.
+	if extra := videoLength - audioLength; audioLength == 0 || extra < -0.001 || extra > 0.15 {
 		t.Errorf("%q has %gs of video for %gs of audio", output, videoLength, audioLength)
 	}
 
@@ -309,6 +310,27 @@ func TestRunCoverOverwrites(t *testing.T) {
 	checkCover(t, "a.mp3", "a.mp4")
 	checkContent(t, "b.mp4", "old")
 	checkNoTemporaryFiles(t)
+}
+
+// Without a header that states it, FFprobe guesses the length of an MP3 from
+// the bit rate at its start: too short when that is high, too long when low.
+func TestRunCoverUnknownLength(t *testing.T) {
+	mediaFolder(t)
+	const noise, tone = "anoisesrc=duration=3:amplitude=0.5", "sine=duration=3"
+	for name, parts := range map[string][2]string{"short.mp3": {noise, tone}, "long.mp3": {tone, noise}} {
+		tool(t, "ffmpeg", "-f", "lavfi", "-i", parts[0], "-f", "lavfi", "-i", parts[1],
+			"-filter_complex", "concat=v=0:a=1", "-c:a", "libmp3lame", "-q:a", "4", "-write_xing", "0", name)
+		guess := strings.TrimSpace(string(tool(t, "ffprobe", "-show_entries", "format=duration", "-of", "csv=p=0", name)))
+		if seconds, err := strconv.ParseFloat(guess, 64); err != nil || math.Abs(seconds-6) < 1 {
+			t.Fatalf("FFprobe gives %q as the length of %s; the test needs a wrong one", guess, name)
+		}
+	}
+	makeImage(t, "art.png", "blue", "64x64")
+	if _, err := planCover(t, "art.png", ffflow.Batch{Inputs: []string{"."}}).Run(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	checkCover(t, "short.mp3", "short.mp4")
+	checkCover(t, "long.mp3", "long.mp4")
 }
 
 // An MP4 can't hold MP3 audio below 16 kHz (DEC-14).
