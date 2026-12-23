@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.1](https://github.com/johnfoland/ffflow/compare/v0.1.0...v0.1.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* keep extend's picture moving at each repeat ([#30](https://github.com/johnfoland/ffflow/issues/30)) ([4db0db5](https://github.com/johnfoland/ffflow/commit/4db0db50fb3995614a8bf30daa7cf57cb0b1828e)), refs [#14](https://github.com/johnfoland/ffflow/issues/14)
+* make cover's video last as long as its audio ([#27](https://github.com/johnfoland/ffflow/issues/27)) ([1de08b6](https://github.com/johnfoland/ffflow/commit/1de08b6f0e2f8a7dd5517145e5d889149a1eded5)), refs [#20](https://github.com/johnfoland/ffflow/issues/20)
+* say why cover fails on MP3 files below 16 kHz ([#25](https://github.com/johnfoland/ffflow/issues/25)) ([74624f7](https://github.com/johnfoland/ffflow/commit/74624f7e79acb79016f1f2e205c74425dcf62e7a)), refs [#8](https://github.com/johnfoland/ffflow/issues/8)
+
 ## 0.1.0 (2026-12-22)
 
 
