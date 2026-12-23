@@ -74,7 +74,7 @@ func makeYoyo(ctx context.Context, t tools, input, staged string, progress func(
 	video, audio := -1, -1
 	for _, s := range source.Streams {
 		switch {
-		case s.Type == "video" && s.Disposition.AttachedPic == 0 && video < 0:
+		case s.Type == "video" && !s.image() && video < 0:
 			video = s.Index
 		case s.Type == "audio" && audio < 0:
 			audio = s.Index

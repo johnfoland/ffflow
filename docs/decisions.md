@@ -176,3 +176,14 @@ Settling that may reopen this entry. Both were checked on macOS 27.3 with FFmpeg
 Added 2026-12-23 in #25.
 
 *Where:* design.md, *cover*.
+
+## DEC-15: `extend` repeats the picture without a pause (2026-12)
+
+Each play of an extended video lasts as long as the picture. Sound and subtitles
+that go on after it are cut there, so what lies past the picture's end is lost,
+and the file's result says so when it is noticeable (DEC-9). A play lasting as
+long as the whole file was the alternative, and keeps everything. It lost because
+the picture froze at every repeat until the longest track ended. `yoyo` already
+fits the sound to the picture in the same way (DEC-12).
+
+*Where:* design.md, *extend*.

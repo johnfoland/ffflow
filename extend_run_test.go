@@ -4,6 +4,7 @@ package ffflow_test
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -166,7 +167,9 @@ func TestRunExtendTargetTooShort(t *testing.T) {
 	mediaFolder(t)
 	ffmpeg(t, "-f", "lavfi", "-i", "testsrc=d=1:s=64x64:r=25", "-c:v", "libx264", "equal.mp4")
 	ffmpeg(t, "-f", "lavfi", "-i", "testsrc=d=2:s=64x64:r=25", "-c:v", "libx264", "longer.mp4")
-	ffmpeg(t, "-f", "lavfi", "-i", "testsrc=d=0.4:s=64x64:r=25", "-c:v", "libx264", "shorter.mp4")
+	// Only the picture counts.
+	ffmpeg(t, "-f", "lavfi", "-i", "testsrc=d=0.4:s=64x64:r=25", "-f", "lavfi", "-i", "sine=d=2",
+		"-c:v", "libx264", "-c:a", "aac", "shorter.mp4")
 	results, err := runExtend(t, ffflow.ExtendOptions{Duration: time.Second}, ".")
 	if got := statuses(results); got != "failed, failed, written" {
 		t.Errorf("got %s", got)
@@ -256,5 +259,170 @@ func TestRunExtendFailures(t *testing.T) {
 	results, _ := runExtend(t, ffflow.ExtendOptions{Times: 2}, "corrupt.mp4", "trimmed.mp4", "image.webm", "clip.mp4")
 	if got := statuses(results); got != "failed, failed, failed, written" {
 		t.Errorf("got %s:\n%s", got, fmt.Sprint(results))
+	}
+}
+
+// span is when a packet plays, in seconds.
+type span struct{ start, end float64 }
+
+func spans(t *testing.T, path, track string) []span {
+	t.Helper()
+	var list []span
+	out := tool(t, "ffprobe", "-select_streams", track, "-show_entries", "packet=pts_time,duration_time,size",
+		"-of", "compact=p=0:nk=1", "file:"+path)
+	for line := range strings.Lines(string(out)) {
+		var start, length float64
+		var size int
+		fields := strings.Split(strings.TrimSpace(line), "|")
+		if len(fields) < 3 {
+			continue
+		}
+		start, err := strconv.ParseFloat(fields[0], 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		length, _ = strconv.ParseFloat(fields[1], 64)
+		size, _ = strconv.Atoi(fields[2])
+		if track == "s" && size <= 2 {
+			continue // It only ends the one before it.
+		}
+		list = append(list, span{start, start + length})
+	}
+	slices.SortFunc(list, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+	return list
+}
+
+// Each play lasts as long as the picture, whatever the other tracks do, and
+// nothing adds up over many repeats (DEC-15).
+func TestRunExtendFollowsPicture(t *testing.T) {
+	mediaFolder(t)
+	const plays = 30
+	picture := func(length string, more string) []string {
+		return []string{"-f", "lavfi", "-i", "testsrc=s=64x64:r=30000/1001:d=" + length + more}
+	}
+	sound := func(length string) []string {
+		return []string{"-f", "lavfi", "-i", "sine=r=48000:d=" + length}
+	}
+	write(t, "sub.srt", "1\n00:00:00,200 --> 00:00:00,400\none\n\n2\n00:00:00,600 --> 00:00:03,000\ntwo\n\n"+
+		"3\n00:00:04,000 --> 00:00:05,000\nthree\n")
+	codecs := map[string][]string{
+		".mp4":  {"-c:v", "libx264", "-c:a", "aac", "-c:s", "mov_text"},
+		".mov":  {"-c:v", "libx264", "-c:a", "aac", "-c:s", "mov_text"},
+		".mkv":  {"-c:v", "libx264", "-c:a", "aac", "-c:s", "srt"},
+		".webm": {"-c:v", "libvpx", "-c:a", "libopus", "-c:s", "webvtt"},
+	}
+	for _, tt := range []struct {
+		name   string
+		input  []string
+		length float64 // Of the picture.
+		full   bool    // Whether there is sound for all of it.
+		notes  []string
+	}{
+		{"even", slices.Concat(picture("1.001", ""), sound("1.001")), 1.001, true, nil},
+		{
+			"long", slices.Concat(picture("1.001", ""), sound("1.8"), []string{"-i", "sub.srt", "-map", "0", "-map", "1", "-map", "2"}),
+			1.001, true,
+			[]string{"sound", "subtitles"},
+		},
+		{"short", slices.Concat(picture("1.001", ""), sound("0.5")), 1.001, false, nil},
+		{"late", slices.Concat([]string{"-itsoffset", "0.5"}, picture("1.001", ""), sound("1.6")), 1.001, true, []string{"sound"}},
+		{
+			"varying", slices.Concat(
+				picture("0.6673333", ",setpts='(if(lt(N,6),N*4,N+18)+if(gte(N,15),6))*1001/30000/TB'"), sound("2")),
+			44 * 1.001 / 30, true,
+			[]string{"sound"},
+		},
+	} {
+		for ext, options := range codecs {
+			t.Run(tt.name+ext, func(t *testing.T) {
+				t.Parallel()
+				input := tt.name + ext
+				ffmpeg(t, slices.Concat(tt.input, options, []string{"-pix_fmt", "yuv420p", "-fps_mode", "passthrough", input})...)
+				plan, err := ffflow.PlanExtend(ffflow.ExtendOptions{Times: plays, Batch: ffflow.Batch{Inputs: []string{input}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				results, err := plan.Run(t.Context(), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				output := results[0].Output
+				for _, kind := range []string{"sound", "subtitles"} {
+					if got := strings.Contains(results[0].Note, kind); got != slices.Contains(tt.notes, kind) {
+						t.Errorf("%s: the note %q mentions %s: %t", output, results[0].Note, kind, got)
+					}
+				}
+
+				before, after := spans(t, input, "v"), spans(t, output, "v")
+				if len(after) != plays*len(before) {
+					t.Fatalf("%s has %d frames, want %d", output, len(after), plays*len(before))
+				}
+				start := after[0].start
+				for i, frame := range after {
+					n := len(before)
+					want := float64(i/n)*tt.length + before[i%n].start - before[0].start
+					// A Matroska file rounds times to a millisecond, each play's too.
+					if math.Abs(frame.start-start-want) > 0.0011*float64(i/n+1) {
+						t.Errorf("%s shows frame %d at %.3fs, want %.3fs", output, i, frame.start-start, want)
+						break
+					}
+				}
+
+				end := start + plays*tt.length
+				packets := spans(t, output, "a")
+				const packet = 1024. / 48000
+				if last := packets[len(packets)-1]; tt.full && math.Abs(last.end-end) > packet+0.0011*plays {
+					t.Errorf("%s has sound until %.3fs and a picture until %.3fs", output, last.end, end)
+				}
+				for i := 1; tt.full && i < len(packets); i++ {
+					got := packets[i].start - packets[i-1].start
+					want := packet
+					if ext == ".webm" { // The last one of a play can be shorter.
+						want = packets[i-1].end - packets[i-1].start
+					}
+					if math.Abs(got-want) > 0.0021 {
+						t.Errorf("%s has %.4fs between packets %d and %d of sound, want %.4fs", output, got, i-1, i, want)
+						break
+					}
+				}
+
+				if tt.name == "long" && ext != ".mov" {
+					subtitles := spans(t, output, "s")
+					if len(subtitles) != 2*plays {
+						t.Fatalf("%s has %d subtitles, want %d", output, len(subtitles), 2*plays)
+					}
+					for i := 1; i < len(subtitles); i += 2 {
+						if want := start + float64(i/2+1)*tt.length; math.Abs(subtitles[i].end-want) > 0.0011*float64(i/2+2) {
+							t.Errorf("%s has a subtitle until %.3fs, want %.3fs", output, subtitles[i].end, want)
+							break
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+// What a file says about itself and its tracks is kept, whatever its name.
+func TestRunExtendMetadata(t *testing.T) {
+	mediaFolder(t)
+	makeClips(t)
+	const name = "it's \"a\"\nb%d"
+	for _, ext := range []string{".mp4", ".mkv"} {
+		ffmpeg(t, "-i", "src/base.mp4", "-map", "0:v", "-map", "0:a", "-map", "0:a", "-c", "copy", "-metadata", "title=Clip",
+			"-metadata:s:a:0", "language=fra", "-metadata:s:a:1", "language=deu",
+			"-disposition:a:0", "0", "-disposition:a:1", "default+comment", "file:"+name+ext)
+		if _, err := runExtend(t, ffflow.ExtendOptions{Times: 2}, name+ext); err != nil {
+			t.Fatal(err)
+		}
+		describe := func(path string) string {
+			return string(tool(t, "ffprobe", "-show_entries",
+				"stream=codec_tag_string:stream_disposition=default,comment:stream_tags=language:format_tags=title",
+				"-of", "compact", "file:"+path))
+		}
+		before, after := describe(name+ext), describe(name+"_2x"+ext)
+		if before != after || !strings.Contains(before, "deu") {
+			t.Errorf("%s: got %s\nwant %s", ext, after, before)
+		}
 	}
 }
