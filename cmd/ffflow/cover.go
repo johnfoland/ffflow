@@ -15,7 +15,8 @@ func newCoverCmd() *cobra.Command {
 		Long: `Turn each MP3 file into a 1920×1080 H.264 MP4 that shows an image.
 
 The whole image is shown, with black bars where it isn't 16:9. The audio is
-copied without re-encoding. Artwork inside the MP3 is not used.
+copied without re-encoding. Artwork inside the MP3 is not used. An MP3 with a
+sample rate below 16 kHz fails, because an MP4 can't hold it.
 ` + batchHelp,
 		Example: `  ffflow cover --image art.png song.mp3
   ffflow cover --image art.png --output-dir videos album/ single.mp3`,
