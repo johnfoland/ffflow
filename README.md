@@ -32,13 +32,13 @@ ffflow cover --image art.png song.mp3 album/
 
 This makes `song.mp4` beside `song.mp3`, and a video beside every MP3 file in
 `album/`. Each is a 1920×1080 H.264 MP4 that shows the image for as long as the
-audio lasts. The whole image is shown, with black bars where it isn't 16:9, and
-the audio is copied without re-encoding. Artwork inside the MP3 is not used.
+audio lasts. The whole image is shown, with black bars where it isn't 16:9.
+Artwork inside the MP3 is not used.
+
+The audio is re-encoded as AAC, at 256 kbit/s for stereo, because macOS's own
+player framework plays no sound from an MP4 that holds MP3 audio.
 
 The image is given with `--image`, which is required.
-
-An MP3 with a sample rate below 16 kHz, as some voice recordings have, fails: the
-MP4 standard doesn't allow it. Convert it to a higher rate first.
 
 ### `extend`: longer videos from short ones
 

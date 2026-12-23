@@ -11,7 +11,7 @@ A workflow turns each input file into one output file. There are four (DEC-6):
 
 | Command | Input | Output | Default name |
 |---|---|---|---|
-| `cover` | MP3 files and one image | A 1920×1080 H.264 MP4 showing the image, with the MP3 audio copied | `song.mp4` |
+| `cover` | MP3 files and one image | A 1920×1080 H.264 MP4 showing the image, with the audio re-encoded as AAC | `song.mp4` |
 | `extend` | Videos | The video repeated, without re-encoding, in its own format | `clip_8x.mp4`, `clip_10m.mp4` |
 | `yoyo` | Videos | The video forwards, then backwards, as an MP4 | `clip_yoyo.mp4` |
 | `mute` | Videos | The video without its audio, without re-encoding, in its own format | `clip_mute.mp4` |
@@ -25,8 +25,10 @@ so it can start playing before it is fully downloaded.
 - The whole image is shown undistorted, with black bars where it isn't 16:9
   (DEC-4). Of an animated image, only the first frame is shown.
 - The video lasts as long as the audio. Artwork embedded in the MP3 is not used.
-- An MP3 with a sample rate below 16 kHz fails: the MP4 standard doesn't allow
-  it, and the audio is never re-encoded (DEC-14).
+- The audio is re-encoded as AAC, so that the video has sound in macOS's own
+  player framework too (DEC-14). It keeps the MP3's sample rate and channels,
+  isn't shifted against the MP3, and loses nothing at either end. An MP3 whose
+  rate or channels change partway keeps those it starts with.
 
 ### extend
 

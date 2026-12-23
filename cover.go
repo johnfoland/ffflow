@@ -21,9 +21,9 @@ type CoverOptions struct {
 }
 
 // PlanCover plans turning MP3 files into 1920×1080 H.264 videos that show one
-// image, with the MP3 audio copied. The whole image is shown, with black bars
-// where it isn't 16:9. song.mp3 becomes song.mp4. An MP3 with a sample rate
-// below 16 kHz fails when the plan runs (DEC-14).
+// image, with the audio re-encoded as AAC, which more players play in an MP4
+// than MP3 (DEC-14). The whole image is shown, with black bars where it isn't
+// 16:9. song.mp3 becomes song.mp4.
 //
 // It returns a [*RefusedError] when the request can't be carried out, and
 // [ErrFFmpegNotFound] when FFmpeg is missing.
@@ -71,7 +71,8 @@ func coverFilter(frames int) string {
 }
 
 func makeCover(ctx context.Context, t tools, image, input, staged string, progress func(float64)) error {
-	if err := probeMP3(ctx, t, input); err != nil {
+	audio, err := probeMP3(ctx, t, input)
+	if err != nil {
 		return err
 	}
 	seconds, err := measureAudio(ctx, t, input)
@@ -93,38 +94,40 @@ func makeCover(ctx context.Context, t tools, image, input, staged string, progre
 		"-map_metadata", "1", "-map_chapters", "-1",
 		"-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-r", "25",
 		"-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-		"-c:a", "copy", "-movflags", "+faststart",
+		"-c:a", "aac", "-b:a", strconv.Itoa(audio.Channels * coverChannelRate),
+		// The audio's end is stored in this unit. In the usual milliseconds, it
+		// can lose its last samples.
+		"-movie_timescale", audio.SampleRate,
+		"-movflags", "+faststart",
 		fileURL(filepath.Base(staged)),
 	}
 	return runFFmpeg(ctx, t, work, args, fractionOf(seconds, progress))
 }
 
-// minCoverRate is the lowest sample rate, in Hz, that the MP4 standard allows
-// for MP3 audio. FFmpeg can be told to go below it, but macOS then plays no
-// sound (DEC-14).
-const minCoverRate = 16000
+// coverChannelRate is the AAC bit rate for each audio channel, in bit/s. It is
+// the lowest at which FFmpeg's encoder keeps the highest tones of a 320 kbit/s
+// MP3, up to 20 kHz; at 96 kbit/s it cuts them off. FFmpeg lowers it by itself
+// where a low sample rate can't use as much.
+const coverChannelRate = 128000
 
-// probeMP3 checks that a file really holds MP3 audio that an MP4 can take.
-func probeMP3(ctx context.Context, t tools, input string) error {
-	var info struct {
-		Streams []struct {
-			Codec      string `json:"codec_name"`
-			SampleRate string `json:"sample_rate"`
-		}
-	}
+type mp3Info struct {
+	Codec      string `json:"codec_name"`
+	SampleRate string `json:"sample_rate"`
+	Channels   int
+}
+
+// probeMP3 describes the audio of a file, after checking that it is MP3.
+func probeMP3(ctx context.Context, t tools, input string) (mp3Info, error) {
+	var info struct{ Streams []mp3Info }
 	err := probe(ctx, t, input, &info, "-select_streams", "a:0",
-		"-show_entries", "stream=codec_name,sample_rate")
+		"-show_entries", "stream=codec_name,sample_rate,channels")
 	if err != nil {
-		return err
+		return mp3Info{}, err
 	}
 	if len(info.Streams) == 0 || info.Streams[0].Codec != "mp3" {
-		return errors.New("it holds no MP3 audio")
+		return mp3Info{}, errors.New("it holds no MP3 audio")
 	}
-	if rate, err := strconv.Atoi(info.Streams[0].SampleRate); err == nil && rate < minCoverRate {
-		return fmt.Errorf("its sample rate is %d Hz, and an MP4 can't hold MP3 audio below %d Hz; convert it to a higher rate first",
-			rate, minCoverRate)
-	}
-	return nil
+	return info.Streams[0], nil
 }
 
 // measureAudio returns the length of a file's first audio track in seconds. It

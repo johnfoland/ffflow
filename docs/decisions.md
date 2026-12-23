@@ -159,21 +159,25 @@ Added 2026-12-22.
 
 *Where:* design.md, *mute*.
 
-## DEC-14: `cover` fails on MP3 files below 16 kHz (2026-12)
+## DEC-14: `cover` re-encodes the audio as AAC (2026-12)
 
-The MP4 standard has no MP3 audio below 16 kHz, as some voice recordings have.
-FFmpeg can copy it all the same with `-strict -1`, which was preferred as long
-as the result plays in macOS's own player framework, AVFoundation. It doesn't:
-the picture shows, but the sound is missing. Such a file therefore fails, with a
-message that says why. Re-encoding the audio was ruled out, because `cover`
-promises a copy.
+macOS's own player framework, AVFoundation, plays no sound from an MP4 that
+holds MP3 audio, at any sample rate: the picture shows, but the audio track is
+missing. `cover` therefore re-encodes the audio as AAC, which it does play.
+Copying the MP3 audio was the alternative. It is faster and loses no quality,
+but it lost because a video without sound on a Mac is of little use. The
+MP4 standard also has no MP3 audio below 16 kHz, as some voice recordings have;
+AAC has those rates too, so such files work like any other.
 
-The low rate isn't what silences them: AVFoundation leaves out the sound of
-`cover`'s other videos too, at every sample rate the standard allows (#24).
-Settling that may reopen this entry. Both were checked on macOS 27.3 with FFmpeg
-8.1.2.
+The bit rate is 128 kbit/s for each channel, 256 kbit/s for stereo. It is the
+lowest one tried at which FFmpeg's encoder keeps the full range of tones of a
+320 kbit/s MP3. Checked on macOS 27.3 with videos from FFmpeg 5.1 and 8.1.
 
 Added 2026-12-23 in #25.
+
+Changed 2026-12: `cover` used to copy the audio and to fail on MP3 files below
+16 kHz. Now it re-encodes, because the copies had no sound in AVFoundation
+(#24).
 
 *Where:* design.md, *cover*.
 
