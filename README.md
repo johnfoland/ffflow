@@ -59,7 +59,11 @@ exactly one of three ways:
 
 - `--duration` takes lengths such as `90s`, `10m` and `1h30m`, and clock times
   such as `1:30:00` (`1:30` is a minute and a half). The last play is cut there,
-  to within a fraction of a second. A video that is already that long fails.
+  to within a fraction of a second. A video whose picture is already that long
+  fails.
+- Each play lasts as long as the picture, so it never freezes at a repeat. Sound
+  and subtitles that go on after it are cut there, and what lies past its end is
+  lost. The list at the end says how much, unless it is too little to notice.
 - Every video, audio and subtitle track is kept. Data tracks, such as camera
   telemetry, and chapters are left out, which the list at the end says.
 - An MP4 or MOV video that was trimmed without re-encoding fails: the frames cut

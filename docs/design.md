@@ -33,9 +33,22 @@ so it can start playing before it is fully downloaded.
 - The length is given in exactly one of three ways (DEC-5): the number of times
   to play, at least 2; the number of doublings, at least 1; or a target length.
   All three have an upper limit that catches typing mistakes.
+- Each play lasts as long as the picture (DEC-15): the first real video track or,
+  in a file without one, the first audio track. All three ways of giving the
+  length count in plays of that length. Sound, subtitles and other video tracks
+  are cut where the picture ends, and where it starts when they start earlier.
+  Missing sound isn't filled in. A file with only subtitles repeats everything
+  from the start of the first one to the end of the last one.
+- The picture never waits for another track, and nothing drifts, however often it
+  repeats. Sound can only be cut between its packets, so it can be off by up to
+  about half a packet, a few hundredths of a second, at any repeat.
+- The file's result says how much sound and subtitles each play lacks because of
+  that (DEC-9), unless it is too little to notice, such as the fraction of an
+  audio packet by which the sound of most files outlasts the picture.
 - A target length is cut at the target, even partway through a play. Streams
   are copied, so the cut may be off by a fraction of a second (DEC-5).
-- A target no longer than the input fails that file: `extend` never shortens.
+- A target no longer than the input's picture fails that file: `extend` never
+  shortens.
 - Every stream is kept, not only the ones FFmpeg picks by default, except data
   tracks such as camera telemetry. Those are left out, and the file's result
   says so (DEC-9). Any other stream that can't be copied fails the file.
@@ -127,7 +140,9 @@ installed is also reported before any work.
 - Inputs are never modified.
 - An output appears under its final name only once it is complete. Work happens
   in a temporary folder beside the destination, which is removed on success,
-  failure and cancellation.
+  failure and cancellation. Only when `extend` reads an input whose name has a
+  line break does it also use the system's temporary folder, for a link to that
+  input, removed in the same way.
 - When overwriting, the old file stays intact until the new one replaces it in
   one step. When not overwriting, a file that appears at the destination during
   the run is never replaced; that input fails instead. Some drives, such as
