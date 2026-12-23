@@ -60,13 +60,14 @@ func PlanCover(opts CoverOptions) (*Plan, error) {
 // colors.
 //
 // The video has to end by itself. With FFmpeg 5.1, -shortest stops an endless
-// one more than a second late, and -frames:v cuts off the end of the audio.
+// one more than a second late, and -frames:v cuts off the end of the audio. The
+// trim keeps the other frames of an animated image from following the loop.
 func coverFilter(frames int) string {
 	return "color=c=black:s=1920x1080:r=25:d=0.04,format=gbrp[background];" +
 		"[0:v:0]scale=1920:1080:force_original_aspect_ratio=decrease,format=gbrap[image];" +
 		"[background][image]overlay=(W-w)/2:(H-h)/2:format=gbrp," +
 		"scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1," +
-		"loop=loop=" + strconv.Itoa(frames-1) + ":size=1,setpts=N/25/TB[video]"
+		"trim=end_frame=1,loop=loop=" + strconv.Itoa(frames-1) + ":size=1,setpts=N/25/TB[video]"
 }
 
 func makeCover(ctx context.Context, t tools, image, input, staged string, progress func(float64)) error {
