@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/johnfoland/ffflow/compare/v0.1.1...v0.1.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* give cover's videos sound in macOS's own players ([#37](https://github.com/johnfoland/ffflow/issues/37)) ([cfd3d77](https://github.com/johnfoland/ffflow/commit/cfd3d7700a4a7c11616608a7490306438a933fc5)), refs [#24](https://github.com/johnfoland/ffflow/issues/24)
+
 ## [0.1.1](https://github.com/johnfoland/ffflow/compare/v0.1.0...v0.1.1) (2026-12-23)
 
 
