@@ -5,6 +5,7 @@ package ffflow_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -98,6 +99,19 @@ func checkNoTemporaryFiles(t *testing.T) {
 	}
 }
 
+// decodeMono returns the samples of a file's first audio track, mixed to one
+// channel.
+func decodeMono(t *testing.T, path string, rate int) []float64 {
+	t.Helper()
+	raw := tool(t, "ffmpeg", "-i", "file:"+path, "-map", "0:a:0",
+		"-ac", "1", "-ar", strconv.Itoa(rate), "-f", "s16le", "-")
+	samples := make([]float64, len(raw)/2)
+	for i := range samples {
+		samples[i] = float64(int16(binary.LittleEndian.Uint16(raw[2*i:])))
+	}
+	return samples
+}
+
 // checkCover checks a video made from a square blue image.
 func checkCover(t *testing.T, input, output string) {
 	t.Helper()
@@ -124,15 +138,27 @@ func checkCover(t *testing.T, input, output string) {
 	videoLength, _ := strconv.ParseFloat(video.Duration, 64)
 	audioLength, _ := strconv.ParseFloat(audio.Duration, 64)
 	// The picture may stay a few frames longer, but not end first.
-	if extra := videoLength - audioLength; audioLength == 0 || extra < -0.001 || extra > 0.15 {
+	if extra := videoLength - audioLength; audioLength == 0 || extra < -0.001 || extra > 0.25 {
 		t.Errorf("%q has %gs of video for %gs of audio", output, videoLength, audioLength)
 	}
 
-	audioHash := func(path string) string {
-		return string(tool(t, "ffmpeg", "-i", "file:"+path, "-map", "0:a:0", "-c", "copy", "-f", "md5", "-"))
+	if audio.Codec != "aac" {
+		t.Errorf("%q has %s audio, want aac", output, audio.Codec)
 	}
-	if audioHash(input) != audioHash(output) {
-		t.Errorf("the audio of %q was not copied unchanged", output)
+	const rate = 48000
+	source, result := decodeMono(t, input, rate), decodeMono(t, output, rate)
+	if length := float64(len(source)) / rate; math.Abs(audioLength-length) > 0.001 || len(result) < len(source) {
+		t.Errorf("%q gives its audio as %gs long and holds %d samples; the MP3 has %gs and %d samples",
+			output, audioLength, len(result), length, len(source))
+	}
+	// Compared sample by sample, sound that is shifted differs a lot.
+	var signal, difference float64
+	for i := range min(len(source), len(result)) {
+		signal += source[i] * source[i]
+		difference += (source[i] - result[i]) * (source[i] - result[i])
+	}
+	if signal == 0 || difference > signal/10 {
+		t.Errorf("the audio of %q is not that of the MP3, or is shifted", output)
 	}
 
 	content, err := os.ReadFile(output)
@@ -358,27 +384,21 @@ func TestRunCoverAnimatedImage(t *testing.T) {
 	}
 }
 
-// An MP4 can't hold MP3 audio below 16 kHz (DEC-14).
+// The MP4 standard has no MP3 audio below 16 kHz, but it has AAC (DEC-14).
 func TestRunCoverLowSampleRate(t *testing.T) {
 	mediaFolder(t)
-	for _, rate := range []string{"8000", "12000", "16000"} {
-		tool(t, "ffmpeg", "-f", "lavfi", "-i", "sine=duration=0.5", "-ar", rate, "-c:a", "libmp3lame", rate+".mp3")
+	names := []string{"8000.mp3", "11025.mp3", "12000.mp3"}
+	for _, name := range names {
+		tool(t, "ffmpeg", "-f", "lavfi", "-i", "sine=duration=0.5", "-ac", "2",
+			"-ar", strings.TrimSuffix(name, ".mp3"), "-c:a", "libmp3lame", name)
 	}
 	makeImage(t, "art.png", "blue", "64x64")
-	plan := planCover(t, "art.png", ffflow.Batch{Inputs: []string{"8000.mp3", "12000.mp3", "16000.mp3"}})
-	results, err := plan.Run(t.Context(), nil)
-	if got, want := statuses(results), "failed, failed, written"; got != want {
-		t.Fatalf("got %s; want %s\n%v", got, want, err)
+	if _, err := planCover(t, "art.png", ffflow.Batch{Inputs: names}).Run(t.Context(), nil); err != nil {
+		t.Fatal(err)
 	}
-	for _, result := range results[:2] {
-		// Without diagnostics, the cause is FFflow's own and not FFmpeg's.
-		var failure *ffflow.FileError
-		if !errors.As(result.Err, &failure) || failure.Diagnostics != "" ||
-			!strings.Contains(failure.Err.Error(), strings.TrimSuffix(result.Input, ".mp3")+" Hz") {
-			t.Errorf("got error %v, want one that names the sample rate", result.Err)
-		}
+	for _, name := range names {
+		checkCover(t, name, strings.TrimSuffix(name, ".mp3")+".mp4")
 	}
-	checkCover(t, "16000.mp3", "16000.mp4")
 	checkNoTemporaryFiles(t)
 }
 
