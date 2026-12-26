@@ -130,7 +130,7 @@ func (d *driver) waitFor(text string) {
 // settle waits until the folder is read.
 func (d *driver) settle() {
 	d.t.Helper()
-	for d.m.files.busy {
+	for d.m.files.busy || d.m.images.busy {
 		d.update(<-d.msgs)
 	}
 	d.screen()

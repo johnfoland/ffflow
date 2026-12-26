@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -191,4 +192,82 @@ func TestInterfaceOverwrites(t *testing.T) {
 	if got := files(t); !slices.Equal(got, before) {
 		t.Errorf("the files are %q, were %q", got, before)
 	}
+}
+
+func TestInterfaceCover(t *testing.T) {
+	mediaFolder(t)
+	for i := range 40 {
+		touch(t, fmt.Sprintf("art/%02d.mp3", i), fmt.Sprintf("art/%02d.txt", i))
+	}
+	if err := os.Rename("art.png", "art/square.PNG"); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, "art/scan", "art/.hidden.png")
+	if err := os.WriteFile("fake.png", []byte("not an image"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	d := drive(t)
+	d.choose("cover")
+	if shows(d.screen(), "fake.png") {
+		t.Errorf("an image is offered as an input:\n%s", d.screen())
+	}
+	d.pick("a.mp3")
+	d.pick("album/")
+	d.preview()
+	d.waitFor("An image is needed")
+
+	// Every file is offered, the images first. Leaving picks nothing.
+	d.press("space")
+	d.open("art/")
+	d.waitFor("> square.PNG")
+	d.goTo("scan")
+	d.goTo(".hidden.png")
+	d.goTo("39.txt")
+	d.press("tab", "esc")
+	d.waitFor("none yet")
+
+	// One that is gone when the batch is checked.
+	d.press("space")
+	d.goTo("scan")
+	d.press("space")
+	if err := os.Remove("art/scan"); err != nil {
+		t.Fatal(err)
+	}
+	d.press("enter")
+	d.waitFor("can't use the image")
+	d.waitFor("no such file")
+
+	// One that FFmpeg can't read.
+	d.press("esc", "space")
+	d.settle()
+	d.press("left")
+	d.goTo("fake.png")
+	d.press("enter")
+	d.waitFor("Image fake.png")
+	d.press("enter")
+	d.waitFor("The image is fake.png.")
+	d.press("enter")
+	d.waitFor("Failed (2):")
+	d.waitFor("Invalid data found")
+
+	// Only the image has to be picked again.
+	d.press("esc")
+	d.settle()
+	d.press("o", "space")
+	d.settle()
+	d.open("art/")
+	d.press("enter")
+	d.waitFor("Image art/square.PNG")
+	d.press("enter")
+	d.sameAsDryRun("cover", "--image", "art/square.PNG")
+	d.press("enter")
+	d.waitFor("Written (2):\n  a.mp4\n  album/b.mp4\n")
+
+	// The next batch has no image yet.
+	d.press("a")
+	d.choose("cover")
+	d.pick("a.mp3")
+	d.preview()
+	d.waitFor("An image is needed")
 }

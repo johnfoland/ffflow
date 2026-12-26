@@ -10,10 +10,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// browser is the step in which files and folders are picked.
+// browser is where files and folders are picked, or an image.
 type browser struct {
 	start  string   // The folder ffflow was started in.
 	accept []string // The extensions of the files to offer.
+	image  bool     // One image is picked. Every file is offered (design.md §7).
 
 	dir     string
 	entries []entry
@@ -46,6 +47,7 @@ type pick struct {
 // folderMsg is what a folder holds.
 type folderMsg struct {
 	reading int
+	image   bool // It is for the browser that picks an image.
 	entries []entry
 	err     error
 	current string // The entry to put the cursor on.
@@ -56,14 +58,21 @@ type folderMsg struct {
 // anyone from leaving.
 func (b *browser) open(dir, current string) tea.Cmd {
 	if dir != b.dir {
-		b.dir, b.entries, b.cursor = dir, fixedEntries(dir), 0
+		b.dir, b.entries, b.cursor = dir, b.fixedEntries(dir), 0
 	}
 	b.err, b.busy = nil, true
 	b.reading++
-	reading, accept := b.reading, b.accept
+	msg, accept := folderMsg{reading: b.reading, image: b.image, current: current}, b.accept
 	return func() tea.Msg {
-		entries, err := readFolder(dir, accept)
-		return folderMsg{reading: reading, entries: entries, err: err, current: current}
+		if msg.image {
+			msg.entries, msg.err = readFolder(dir, func(string) bool { return true })
+			return msg
+		}
+		msg.entries, msg.err = readFolder(dir, func(name string) bool {
+			// The library takes no "._" file from a folder either (design.md §2).
+			return hasExt(name, accept) && !strings.HasPrefix(name, "._")
+		})
+		return msg
 	}
 }
 
@@ -86,29 +95,49 @@ func (b *browser) show(msg folderMsg) {
 	if msg.reading != b.reading {
 		return // The answer comes too late.
 	}
-	fixed := fixedEntries(b.dir)
+	fixed := b.fixedEntries(b.dir)
 	b.busy, b.err, b.entries = false, msg.err, append(fixed, msg.entries...)
 	b.cursor = slices.IndexFunc(b.entries, func(e entry) bool { return e.name == msg.current })
+	if b.cursor < 0 && b.image {
+		b.cursor = slices.IndexFunc(b.entries, func(e entry) bool { return !e.dir && looksLikeImage(e.name) })
+	}
 	if b.cursor < 0 {
-		b.cursor = min(len(fixed), len(b.entries)-1)
+		b.cursor = max(min(len(fixed), len(b.entries)-1), 0)
 	}
 	if b.err != nil {
 		b.cursor = 0
 	}
 }
 
-// fixedEntries are the folder above and the folder itself.
-func fixedEntries(dir string) []entry {
-	entries := []entry{{name: "./", pick: pick{path: dir, dir: true}}}
+// fixedEntries are the folder above and, where it can be picked, the folder
+// itself.
+func (b *browser) fixedEntries(dir string) []entry {
+	var entries []entry
+	if !b.image {
+		entries = []entry{{name: "./", pick: pick{path: dir, dir: true}}}
+	}
 	if up := filepath.Dir(dir); up != dir {
 		entries = append([]entry{{name: "../", pick: pick{path: up, dir: true}, up: true}}, entries...)
 	}
 	return entries
 }
 
-// readFolder lists the folders and the files of accepted types in dir. Those
-// with a name that starts with a dot come last.
-func readFolder(dir string, accept []string) ([]entry, error) {
+func hasExt(name string, exts []string) bool {
+	return slices.ContainsFunc(exts, func(ext string) bool { return strings.EqualFold(filepath.Ext(name), ext) })
+}
+
+// looksLikeImage only decides what is easy to find: FFmpeg tells what an image
+// is.
+func looksLikeImage(name string) bool {
+	return !strings.HasPrefix(name, ".") && hasExt(name, []string{
+		".png", ".jpg", ".jpeg", ".webp", ".gif", ".apng", ".bmp", ".tif", ".tiff", ".avif", ".heic", ".jxl",
+	})
+}
+
+// readFolder lists the folders and the accepted files in dir: first the
+// folders, then images, then other files. Those with a name that starts with a
+// dot come last.
+func readFolder(dir string, accept func(name string) bool) ([]entry, error) {
 	found, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -124,24 +153,24 @@ func readFolder(dir string, accept []string) ([]entry, error) {
 			}
 			mode = info.Mode()
 		}
-		accepted := slices.ContainsFunc(accept, func(ext string) bool {
-			return strings.EqualFold(filepath.Ext(path), ext)
-		})
 		switch {
 		case mode.IsDir():
 			entries = append(entries, entry{name: f.Name() + "/", pick: pick{path: path, dir: true}})
-		// The library takes no "._" file from a folder either (design.md §2).
-		case mode.IsRegular() && accepted && !strings.HasPrefix(f.Name(), "._"):
+		case mode.IsRegular() && accept(f.Name()):
 			entries = append(entries, entry{name: f.Name(), pick: pick{path: path}})
 		}
 	}
 	rank := func(e entry) int {
 		rank := 0
 		if strings.HasPrefix(e.name, ".") {
-			rank += 2
+			rank += 3
 		}
-		if !e.dir {
+		switch {
+		case e.dir:
+		case looksLikeImage(e.name):
 			rank++
+		default:
+			rank += 2
 		}
 		return rank
 	}
@@ -203,7 +232,7 @@ func (b *browser) press(key string) tea.Cmd {
 	current := b.current()
 	switch key {
 	case "tab":
-		b.inPicked = true
+		b.inPicked = !b.image
 		moveCursor(&b.pickCursor, len(b.picked), 1, "")
 	case "left", "h", "backspace":
 		if up := filepath.Dir(b.dir); up != b.dir {
@@ -223,7 +252,7 @@ func (b *browser) press(key string) tea.Cmd {
 			b.toggle(current.pick)
 		}
 	case "space":
-		if current.path != "" && !current.up {
+		if current.path != "" && !current.up && !b.image {
 			b.toggle(current.pick)
 		}
 	default:
@@ -261,7 +290,26 @@ func (m *tui) drawFiles() string {
 		}
 		rows = append(rows, mark+label(e.name)+about)
 	}
-	return m.layout(name+": pick files and folders", func(room int) []string {
+	var picked []string
+	for _, p := range b.picked {
+		picked = append(picked, b.label(p))
+	}
+	summary := faint.Styled("Nothing picked yet.")
+	if len(picked) > 0 {
+		summary = "Picked " + count(len(picked), "item", "items") + ": " + strings.Join(picked, ", ")
+	}
+	if b.notice != "" {
+		summary = bold.Styled(b.notice)
+	}
+	empty := "There are no folders here, and no files that " + name + " accepts: " + strings.Join(b.accept, ", ")
+	return m.layout(name+": pick files and folders", m.folderBody(b, rows, empty, summary), "↑↓", "move", "space", "pick", "enter", "open", "←", "folder above", "tab", "see what is picked",
+		"o", "options", "esc", "back", "q", "quit")
+}
+
+// folderBody draws a folder's entries, with a summary of what is picked below
+// them. empty is what to say when there is nothing to offer.
+func (m *tui) folderBody(b *browser, rows []string, empty, summary string) func(room int) []string {
+	return func(room int) []string {
 		lines := []string{shortenPath(label(b.dir), m.width)}
 		var below []string
 		switch {
@@ -269,24 +317,50 @@ func (m *tui) drawFiles() string {
 			below = append([]string{""}, textLines("Can't read this folder: "+b.err.Error(), m.width)...)
 		case b.busy:
 			below = []string{"", "Reading the folder…"}
-		case len(b.entries) == len(fixedEntries(b.dir)):
-			below = append([]string{""}, textLines("There are no folders here, and no files that "+name+
-				" accepts: "+strings.Join(b.accept, ", "), m.width)...)
-		}
-		var picked []string
-		for _, p := range b.picked {
-			picked = append(picked, b.label(p))
-		}
-		summary := faint.Styled("Nothing picked yet.")
-		if len(picked) > 0 {
-			summary = "Picked " + count(len(picked), "item", "items") + ": " + strings.Join(picked, ", ")
-		}
-		if b.notice != "" {
-			summary = bold.Styled(b.notice)
+		case len(b.entries) == len(b.fixedEntries(b.dir)):
+			below = append([]string{""}, textLines(empty, m.width)...)
 		}
 		below = append(below, "", fit(summary, m.width))
 		lines = append(lines, drawList(&b.list, rows, b.cursor, m.width, room-len(lines)-len(below))...)
 		return append(lines, below...)
-	}, "↑↓", "move", "space", "pick", "enter", "open", "←", "folder above", "tab", "see what is picked",
-		"o", "options", "esc", "back", "q", "quit")
+	}
+}
+
+// pickImage opens the browser for the image where it was left or, the first
+// time, in the folder shown last.
+func (m *tui) pickImage() tea.Cmd {
+	m.step = stepImage
+	if m.images.dir == "" {
+		return m.images.open(m.files.dir, "")
+	}
+	return m.images.reload()
+}
+
+func (m *tui) pressImage(key string) tea.Cmd {
+	b := &m.images
+	switch current := b.current(); {
+	case key == "esc":
+		m.step = stepOptions
+	case (key == "enter" || key == "space") && current.path != "" && !current.dir:
+		m.options.image = b.input(current.pick)
+		m.step = stepOptions
+	default:
+		return b.press(key)
+	}
+	return nil
+}
+
+func (m *tui) drawImages() string {
+	b := &m.images
+	var rows []string
+	for _, e := range b.entries {
+		rows = append(rows, label(e.name))
+	}
+	summary := faint.Styled("No image picked yet.")
+	if m.options.image != "" {
+		summary = "Image: " + label(m.options.image)
+	}
+	return m.layout(m.workflows[m.workflow].name+": pick the image",
+		m.folderBody(b, rows, "There is nothing here.", summary),
+		"↑↓", "move", "enter", "pick or open", "←", "folder above", "esc", "back to the options", "q", "quit")
 }

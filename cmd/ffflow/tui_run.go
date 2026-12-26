@@ -243,6 +243,8 @@ func (m *tui) pressResults(key string) tea.Cmd {
 		m.step = stepWorkflow
 		m.files.picked, m.files.inPicked = nil, false
 		m.options = options{}
+		// The count stays, so that a late answer isn't taken for a new one.
+		m.images = browser{start: m.images.start, image: true, reading: m.images.reading}
 	case "esc":
 		m.step = stepFiles
 		return m.files.reload()

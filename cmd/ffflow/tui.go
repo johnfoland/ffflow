@@ -74,6 +74,7 @@ const (
 	stepWorkflow step = iota
 	stepFiles
 	stepOptions
+	stepImage
 	stepPreview
 	stepRun
 	stepResults
@@ -88,6 +89,7 @@ type tui struct {
 	workflow  int // The one chosen, or about to be.
 	files     browser
 	options   options
+	images    browser // For the image among the options.
 	preview   preview
 	batch     batch
 	runner    *runner
@@ -105,8 +107,12 @@ type workflow struct {
 
 // newTUI makes an interface that starts in a folder.
 func newTUI(folder string, runner *runner) *tui {
-	return &tui{
+	m := &tui{
 		workflows: []workflow{
+			{
+				name: "cover", about: newCoverCmd().Short, accept: ffflow.CoverOptions{}.Extensions(),
+				options: (*options).coverOptions, prepare: (*options).cover,
+			},
 			{
 				name: "yoyo", about: newYoyoCmd().Short, accept: ffflow.YoyoOptions{}.Extensions(),
 				options: (*options).batchOptions,
@@ -123,8 +129,11 @@ func newTUI(folder string, runner *runner) *tui {
 			},
 		},
 		runner: runner,
-		files:  browser{start: folder, dir: folder, entries: fixedEntries(folder)},
+		files:  browser{start: folder, dir: folder},
+		images: browser{start: folder, image: true},
 	}
+	m.files.entries = m.files.fixedEntries(folder)
+	return m
 }
 
 func (m *tui) Init() tea.Cmd { return nil }
@@ -141,7 +150,11 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		m.paste(msg.Content)
 	case folderMsg:
-		m.files.show(msg)
+		if msg.image {
+			m.images.show(msg)
+		} else {
+			m.files.show(msg)
+		}
 	case planMsg:
 		m.preview.show(msg)
 	case progressMsg:
@@ -178,6 +191,8 @@ func (m *tui) press(key string) tea.Cmd {
 		default:
 			return m.files.press(key)
 		}
+	case stepImage:
+		return m.pressImage(key)
 	case stepPreview:
 		switch {
 		case key == "esc":
@@ -207,6 +222,8 @@ func (m *tui) draw() string {
 		return m.drawFiles()
 	case stepOptions:
 		return m.drawOptions()
+	case stepImage:
+		return m.drawImages()
 	case stepPreview:
 		return m.drawPreview()
 	case stepRun:
@@ -293,6 +310,11 @@ func (m *tui) drawPreview() string {
 			lines.WriteString(line + "\n")
 		}
 		title += fmt.Sprintf(", %d to write and %d to skip", len(p.plan.Items())-skipped, skipped)
+		for _, option := range m.optionList() {
+			if option.image != nil {
+				text.WriteString("The image is " + printable(*option.image) + ".\n\n")
+			}
+		}
 		if replaced > 0 {
 			fmt.Fprintf(&text, "Overwriting is on: %s will be replaced.\n\n",
 				count(replaced, "file that already exists", "files that already exist"))

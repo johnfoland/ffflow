@@ -18,6 +18,8 @@ type options struct {
 	cursor int
 	notice string
 
+	image string // The path, or empty.
+
 	place    int // Where the results go.
 	folder   textField
 	file     textField
@@ -35,7 +37,7 @@ const (
 	existingOverwrite
 )
 
-// option is a line of the options step: a choice or a text.
+// option is a line of the options step: a choice, a text or an image.
 type option struct {
 	name, about string
 
@@ -43,6 +45,8 @@ type option struct {
 	choices []string
 
 	text *textField
+
+	image *string
 }
 
 // optionError says what is wrong with an option.
@@ -112,6 +116,20 @@ func typedPath(text string) (string, error) {
 	return home + text[1:], nil
 }
 
+func (o *options) coverOptions(start string) []option {
+	return append([]option{{
+		name: "Image", about: "Every video shows it whole, with black bars where it isn't 16:9.", image: &o.image,
+	}}, o.batchOptions(start)...)
+}
+
+func (o *options) cover(b ffflow.Batch) (planner, error) {
+	opts := ffflow.CoverOptions{Batch: b, Image: o.image}
+	if opts.Image == "" { // (DEC-4)
+		return nil, &optionError{"Image", "An image is needed. Pick it with the space bar."}
+	}
+	return func() (*ffflow.Plan, error) { return ffflow.PlanCover(opts) }, nil
+}
+
 func (m *tui) optionList() []option {
 	return m.workflows[m.workflow].options(&m.options, m.files.start)
 }
@@ -134,8 +152,14 @@ func (m *tui) pressOptions(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		return m.checkOptions()
 	default:
-		if current.text != nil {
+		switch {
+		case current.text != nil:
 			current.text.press(msg)
+			return nil
+		case current.image != nil:
+			if key == "space" || key == "right" {
+				return m.pickImage()
+			}
 			return nil
 		}
 		n := len(current.choices)
@@ -163,10 +187,10 @@ func (m *tui) paste(text string) {
 // be understood.
 func (m *tui) checkOptions() tea.Cmd {
 	o := &m.options
-	var plan planner
-	batch, err := o.batch(m.files.inputs())
+	batch, wrongBatch := o.batch(m.files.inputs())
+	plan, err := m.workflows[m.workflow].prepare(o, batch)
 	if err == nil {
-		plan, err = m.workflows[m.workflow].prepare(o, batch)
+		err = wrongBatch
 	}
 	if wrong, ok := err.(*optionError); ok { //nolint:errorlint // It is never wrapped.
 		o.notice = wrong.text
@@ -192,11 +216,16 @@ func (m *tui) drawOptions() string {
 	room := max(m.width-2-names, 1)
 	var rows []string
 	for i, option := range list {
-		value := ""
-		if option.text != nil {
+		var value string
+		switch {
+		case option.text != nil:
 			value = option.text.view(room, i == o.cursor)
-		} else {
+		case option.chosen != nil:
 			value = drawChoices(option.choices, *option.chosen, room)
+		case *option.image == "":
+			value = faint.Styled("none yet")
+		default:
+			value = shorten(label(*option.image), room)
 		}
 		name := fit(option.name, names)
 		name += strings.Repeat(" ", names-ansi.StringWidth(name))
@@ -208,8 +237,11 @@ func (m *tui) drawOptions() string {
 	}
 
 	keys := []string{"↑↓", "move"}
-	if current.text == nil {
+	switch {
+	case current.chosen != nil:
 		keys = append(keys, "←→", "change")
+	case current.image != nil:
+		keys = append(keys, "space", "pick the image")
 	}
 	keys = append(keys, "enter", "preview", "esc", "back to the files", "ctrl+c", "quit")
 	return m.layout(m.workflows[m.workflow].name+": options", func(room int) []string {
