@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Exit codes (design.md §4).
+// Exit codes (design.md §4 and, for the terminal interface, §7).
 const (
 	exitFailed    = 1 // a file failed, or the batch was refused
 	exitUsage     = 2
@@ -75,6 +75,9 @@ FFflow needs ffmpeg and ffprobe, version 5.1 or later, on PATH.`,
 		SilenceUsage:  true,
 		SilenceErrors: true, // run prints them.
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if inTerminal() { // (DEC-16)
+				return runTUI(cmd.Context())
+			}
 			return cmd.Help()
 		},
 	}

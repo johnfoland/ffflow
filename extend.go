@@ -39,6 +39,10 @@ type ExtendOptions struct {
 	Duration time.Duration
 }
 
+// Extensions returns the extensions of the files [PlanExtend] accepts, in lower
+// case and with their dot. Their case doesn't matter in a file's name.
+func (ExtendOptions) Extensions() []string { return slices.Clone(videoExts) }
+
 // PlanExtend plans repeating videos without re-encoding them. Each result has
 // the format of its input: clip.mp4 becomes clip_8x.mp4 for 8 plays or 3
 // doublings, and clip_10m.mp4 for a length of 10 minutes.

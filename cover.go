@@ -8,9 +8,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
+
+// audioExts are the files that [PlanCover] turns into videos.
+var audioExts = []string{".mp3"}
 
 // CoverOptions says what [PlanCover] is to make.
 type CoverOptions struct {
@@ -19,6 +23,10 @@ type CoverOptions struct {
 	// Image is the picture to show. It is required (DEC-4).
 	Image string
 }
+
+// Extensions returns the extensions of the files [PlanCover] accepts, in lower
+// case and with their dot. Their case doesn't matter in a file's name.
+func (CoverOptions) Extensions() []string { return slices.Clone(audioExts) }
 
 // PlanCover plans turning MP3 files into 1920×1080 H.264 videos that show one
 // image, with the audio re-encoded as AAC, which more players play in an MP4
@@ -39,7 +47,7 @@ func PlanCover(opts CoverOptions) (*Plan, error) {
 		return nil, err
 	}
 	plan, err := newPlan(opts.Batch, format{
-		accepts: []string{".mp3"},
+		accepts: audioExts,
 		outputName: func(input string) string {
 			stem, _ := splitExt(input)
 			return stem + ".mp4"
