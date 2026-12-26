@@ -507,3 +507,26 @@ func TestPlanMuteRefuses(t *testing.T) {
 		})
 	}
 }
+
+func TestExtensions(t *testing.T) {
+	videos := []string{".mp4", ".m4v", ".mov", ".mkv", ".webm"} // (DEC-10)
+	for _, tt := range []struct {
+		options interface{ Extensions() []string }
+		want    []string
+	}{
+		{ffflow.CoverOptions{}, []string{".mp3"}},
+		{ffflow.ExtendOptions{}, videos},
+		{ffflow.YoyoOptions{}, videos},
+		{ffflow.MuteOptions{}, videos},
+	} {
+		got := tt.options.Extensions()
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%T accepts %q, want %q", tt.options, got, tt.want)
+		}
+		// What a caller does with the list changes nothing.
+		clear(got)
+		if again := tt.options.Extensions(); !slices.Equal(again, tt.want) {
+			t.Errorf("%T accepts %q after its list was changed, want %q", tt.options, again, tt.want)
+		}
+	}
+}

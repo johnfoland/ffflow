@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -15,6 +16,10 @@ import (
 type YoyoOptions struct {
 	Batch
 }
+
+// Extensions returns the extensions of the files [PlanYoyo] accepts, in lower
+// case and with their dot. Their case doesn't matter in a file's name.
+func (YoyoOptions) Extensions() []string { return slices.Clone(videoExts) }
 
 // PlanYoyo plans playing videos forwards and then backwards, sound included,
 // as H.264 and AAC in an MP4. clip.mov becomes clip_yoyo.mp4.

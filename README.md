@@ -7,8 +7,9 @@ FFmpeg workflows as a CLI, a TUI and a Go library, for people who run the same
 FFmpeg jobs often enough to want them as one command.
 
 FFflow is at the start of its development. It has four workflows, `cover`,
-`extend`, `yoyo` and `mute`, as a command and a Go library; the TUI doesn't exist
-yet. What it promises is written down in [docs/design.md](docs/design.md).
+`extend`, `yoyo` and `mute`, as a command and a Go library; the TUI has `mute` and
+`yoyo` so far. What it promises is written down in
+[docs/design.md](docs/design.md).
 
 ## Install
 
@@ -23,6 +24,32 @@ doesn't include them: install FFmpeg first, for example with
 `brew install ffmpeg` or `apt install ffmpeg`.
 
 ## Usage
+
+### Terminal interface
+
+```sh
+ffflow
+```
+
+Without arguments, `ffflow` opens an interface that goes step by step, for `mute`
+and `yoyo` so far:
+
+1. Choose the workflow.
+2. Pick files and folders in a browser that starts in the current folder. They
+   can be in different folders. It shows only folders and the files the workflow
+   accepts.
+3. Check the preview of what will be written and skipped. Nothing is written
+   before you confirm it. If the batch can't run, the preview says why, and you
+   can go back and correct it.
+4. Follow the progress, then read the results.
+
+The keys that work are always at the bottom of the screen. Cancelling or quitting
+during a run asks first, while the work goes on; Ctrl-C while it asks stops at
+once.
+
+Results go beside their inputs, and those that already exist are skipped. To
+choose another place or to overwrite, use the commands below. When its input or
+output isn't a terminal, `ffflow` prints the help instead.
 
 ### `cover`: MP3 files to videos
 
@@ -140,7 +167,9 @@ and does the same for every video in `loops/`. It accepts the same types as
   is put there could be replaced.
 
 Exit codes: 0 when nothing failed, 1 when a file failed or the batch was
-refused, 2 for wrong usage, and 130 when cancelled.
+refused, 2 for wrong usage, and 130 when cancelled. The terminal interface
+returns 0 when you quit it, whatever became of the files, 1 when it couldn't
+run, and 130 when it was ended from outside.
 
 ### Library
 

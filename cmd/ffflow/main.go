@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Exit codes (design.md §4).
+// Exit codes (design.md §4 and, for the terminal interface, §7).
 const (
 	exitFailed    = 1 // a file failed, or the batch was refused
 	exitUsage     = 2
@@ -69,12 +69,19 @@ func newRootCmd(version string) *cobra.Command {
 		Short: "Run FFmpeg workflows",
 		Long: `Run FFmpeg workflows on many files at once.
 
+Without a command, ffflow opens a terminal interface to pick files, check what
+will be written and follow the work. It has mute and yoyo so far. When its input
+or output isn't a terminal, it prints this help.
+
 FFflow needs ffmpeg and ffprobe, version 5.1 or later, on PATH.`,
 		Version:       version,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true, // run prints them.
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if inTerminal() { // (DEC-16)
+				return runTUI(cmd.Context())
+			}
 			return cmd.Help()
 		},
 	}

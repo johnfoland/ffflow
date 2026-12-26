@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -12,6 +13,10 @@ import (
 type MuteOptions struct {
 	Batch
 }
+
+// Extensions returns the extensions of the files [PlanMute] accepts, in lower
+// case and with their dot. Their case doesn't matter in a file's name.
+func (MuteOptions) Extensions() []string { return slices.Clone(videoExts) }
 
 // PlanMute plans removing every audio track from videos, without re-encoding
 // them. Each result has the format of its input: clip.mp4 becomes
