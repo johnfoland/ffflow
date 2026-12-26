@@ -154,6 +154,9 @@ installed is also reported before any work.
 
 ## 4. Command line
 
+- `ffflow` alone opens the terminal interface (section 7) when its input and
+  output are a terminal, and prints the help otherwise (DEC-16). `--help` always
+  prints the help.
 - Each workflow is a subcommand taking inputs as arguments. All share
   `--output-dir`, `--output` (one input file only), `--overwrite` and
   `--dry-run`. `cover` adds `--image`, which is required. `extend` adds
@@ -181,6 +184,8 @@ installed is also reported before any work.
   or missing; skipped; failed, with its error; or not attempted.
 - Running repeats the output checks, since files may have changed since
   planning.
+- A caller can ask which file extensions a workflow accepts, so that it can offer
+  only those files.
 - A caller can receive progress while a plan runs: which file is being
   processed, how far through it is, and each file's result as it is known.
 - Cancelling the context cancels the run, which still returns the results so
@@ -195,3 +200,28 @@ FFflow runs the `ffmpeg` and `ffprobe` found on `PATH`, version 5.1 or later,
 and doesn't bundle or download them. Which codecs a container can hold is up to
 FFmpeg. File names are passed so that no character in one (a leading dash,
 quotes, spaces, newlines) changes the meaning of a command.
+
+## 7. Terminal interface
+
+- It offers the four workflows with the same options, defaults, checks and
+  results as the command line, through the same library calls.
+- It goes step by step: the workflow, its inputs, its options, a preview, the
+  run and its results (DEC-17). Going back a step keeps what was entered. After
+  the results, another batch can be started without leaving.
+- Inputs are picked in a file browser that starts in the current folder. Any
+  mix of files and folders can be picked for one batch, also from different
+  folders. The browser offers only folders and the files the workflow accepts.
+- The preview lists what will be written and skipped. Nothing is written before
+  it is confirmed. A refused batch is explained there, and can be corrected.
+- A run shows progress through the current file and through the batch, and each
+  file's result as it is known. The results say what the command line's list
+  does, notes and FFmpeg's diagnostics included.
+- Cancelling or quitting during a run asks first, while the work goes on; Ctrl-C
+  while it asks stops at once (DEC-18). Being told to end from outside, as when
+  the terminal is closed, cancels without asking. However it ends, the promises
+  in *Failures and cancellation* and *Writing files* hold, and the terminal is
+  left usable.
+- Everything can be done with the keyboard alone.
+- It remembers nothing between sessions and writes no files but the results.
+- Its exit code says whether the interface itself worked, not how the batches
+  went: 0 after quitting, 1 when it couldn't run, 130 when ended from outside.
