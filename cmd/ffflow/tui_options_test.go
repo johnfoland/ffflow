@@ -271,3 +271,81 @@ func TestInterfaceCover(t *testing.T) {
 	d.preview()
 	d.waitFor("An image is needed")
 }
+
+func TestInterfaceExtend(t *testing.T) {
+	clipFolder(t)
+	d := drive(t)
+	d.choose("extend")
+	d.pick("clip.mp4")
+	d.pick("loops/")
+	d.press("o")
+	fields := map[string]string{"plays": "Plays", "doublings": "Doublings", "a length": "Length"}
+	enter := func(way, value string) {
+		t.Helper()
+		d.change("Length given as", way)
+		d.press("down")
+		d.waitFor("> " + fields[way])
+		d.press("end", "ctrl+u")
+		d.typeText(value)
+		d.press("enter")
+	}
+
+	// The same values as the command takes, with the same results.
+	for _, tt := range []struct{ way, value, flag string }{
+		{"plays", "8", "--times"},
+		{"doublings", "3", "--doublings"},
+		{"a length", "600s", "--duration"},
+		{"a length", "1h30m", "--duration"},
+		{"a length", "1:30:00", "--duration"},
+		{"plays", "0x10", "--times"},
+	} {
+		enter(tt.way, tt.value)
+		d.sameAsDryRun("extend", tt.flag, tt.value)
+		d.press("esc")
+	}
+
+	// Values that can't be used, which the command refuses too.
+	for _, tt := range []struct{ way, value, says string }{
+		{"plays", "", "a whole number from 2 to 10000"},
+		{"plays", "eight", `"eight" can't be used here`},
+		{"plays", "2.5", "a whole number from 2 to 10000"},
+		{"plays", "0", "a whole number from 2 to 10000"},
+		{"plays", "1", "the number of plays must be from 2 to 10000, not 1"},
+		{"plays", "10001", "the number of plays must be from 2 to 10000, not 10001"},
+		{"plays", "99999999999999999999", "a whole number from 2 to 10000"},
+		{"doublings", "", "a whole number from 1 to 13"},
+		{"doublings", "0", "a whole number from 1 to 13"},
+		{"doublings", "14", "the number of doublings must be from 1 to 13, not 14"},
+		{"a length", "", "such as 90s, 10m, 1h30m or 1:30:00"},
+		{"a length", "90", "such as 90s, 10m, 1h30m or 1:30:00"},
+		{"a length", "0s", "more than 0 and at most 100h"},
+		{"a length", "101h", "at most 100h, not 101h"},
+		{"a length", "9999999h", "more than 0 and at most 100h"},
+	} {
+		enter(tt.way, tt.value)
+		for d.m.preview.busy {
+			d.update(<-d.msgs)
+		}
+		if d.m.preview.plan != nil && d.m.step == stepPreview {
+			t.Errorf("%s: %q is accepted:\n%s", tt.way, tt.value, d.screen())
+		}
+		if !shows(d.screen(), tt.says) {
+			t.Errorf("%s: %q isn't explained with %q:\n%s", tt.way, tt.value, tt.says, d.screen())
+		}
+		if d.m.step == stepPreview {
+			d.press("esc")
+		}
+	}
+
+	enter("doublings", "1")
+	d.waitFor("2 to write and 0 to skip")
+	d.press("enter")
+	d.waitFor("Written (2):\n  clip_2x.mp4\n  loops/b_2x.mov (left out chapters)\n")
+
+	// The next batch has no length yet.
+	d.press("a")
+	d.choose("extend")
+	d.pick("clip.mp4")
+	d.preview()
+	d.waitFor("Type how many times to play")
+}

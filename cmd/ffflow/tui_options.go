@@ -3,11 +3,13 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/spf13/pflag"
 
 	"github.com/johnfoland/ffflow"
 )
@@ -20,6 +22,11 @@ type options struct {
 
 	image string // The path, or empty.
 
+	lengthAs  int // The way in which the length is given.
+	plays     textField
+	doublings textField
+	length    textField
+
 	place    int // Where the results go.
 	folder   textField
 	file     textField
@@ -30,6 +37,12 @@ const (
 	placeBeside = iota // (DEC-2)
 	placeFolder
 	placeFile
+)
+
+const ( // (DEC-5)
+	lengthPlays = iota
+	lengthDoublings
+	lengthTarget
 )
 
 const (
@@ -128,6 +141,64 @@ func (o *options) cover(b ffflow.Batch) (planner, error) {
 		return nil, &optionError{"Image", "An image is needed. Pick it with the space bar."}
 	}
 	return func() (*ffflow.Plan, error) { return ffflow.PlanCover(opts) }, nil
+}
+
+func (o *options) extendOptions(start string) []option {
+	list := []option{{
+		name: "Length given as", about: "How to say how long the results are to be.",
+		chosen: &o.lengthAs, choices: []string{"plays", "doublings", "a length"},
+	}}
+	switch o.lengthAs {
+	case lengthPlays:
+		list = append(list, option{
+			name: "Plays", text: &o.plays,
+			about: fmt.Sprintf("How many times each video plays, from 2 to %d.", ffflow.MaxTimes),
+		})
+	case lengthDoublings:
+		list = append(list, option{
+			name: "Doublings", text: &o.doublings,
+			about: fmt.Sprintf("How many times the length doubles, from 1 to %d: 3 doublings are 8 plays.", ffflow.MaxDoublings),
+		})
+	case lengthTarget:
+		list = append(list, option{
+			name: "Length", text: &o.length,
+			about: "The length to reach, such as 90s, 10m, 1h30m or 1:30:00. The last play is cut there.",
+		})
+	}
+	return append(list, o.batchOptions(start)...)
+}
+
+// extend reads the length as the command does. What the command takes for an
+// option that wasn't given, or can't read at all, is explained here; the library
+// checks the rest.
+func (o *options) extend(b ffflow.Batch) (planner, error) {
+	opts := ffflow.ExtendOptions{Batch: b}
+	flags := pflag.NewFlagSet("", pflag.ContinueOnError)
+	read := func(name string, field textField, given func() bool, want string) error {
+		switch {
+		case field.text == "":
+			return &optionError{name, "Type " + want + "."}
+		case flags.Set(name, field.text) != nil || !given():
+			return &optionError{name, fmt.Sprintf("%s can't be used here. Type %s.", strconv.Quote(field.text), want)}
+		}
+		return nil
+	}
+	var err error
+	switch o.lengthAs {
+	case lengthPlays:
+		flags.IntVar(&opts.Times, "Plays", 0, "")
+		err = read("Plays", o.plays, func() bool { return opts.Times != 0 },
+			fmt.Sprintf("how many times to play, a whole number from 2 to %d", ffflow.MaxTimes))
+	case lengthDoublings:
+		flags.IntVar(&opts.Doublings, "Doublings", 0, "")
+		err = read("Doublings", o.doublings, func() bool { return opts.Doublings != 0 },
+			fmt.Sprintf("how many times to double the length, a whole number from 1 to %d", ffflow.MaxDoublings))
+	case lengthTarget:
+		flags.Var((*lengthFlag)(&opts.Duration), "Length", "")
+		err = read("Length", o.length, func() bool { return opts.Duration != 0 },
+			fmt.Sprintf("a length such as 90s, 10m, 1h30m or 1:30:00, more than 0 and at most %gh", ffflow.MaxDuration.Hours()))
+	}
+	return func() (*ffflow.Plan, error) { return ffflow.PlanExtend(opts) }, err
 }
 
 func (m *tui) optionList() []option {

@@ -114,6 +114,10 @@ func newTUI(folder string, runner *runner) *tui {
 				options: (*options).coverOptions, prepare: (*options).cover,
 			},
 			{
+				name: "extend", about: newExtendCmd().Short, accept: ffflow.ExtendOptions{}.Extensions(),
+				options: (*options).extendOptions, prepare: (*options).extend,
+			},
+			{
 				name: "yoyo", about: newYoyoCmd().Short, accept: ffflow.YoyoOptions{}.Extensions(),
 				options: (*options).batchOptions,
 				prepare: func(_ *options, b ffflow.Batch) (planner, error) {
