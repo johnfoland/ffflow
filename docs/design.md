@@ -207,7 +207,9 @@ quotes, spaces, newlines) changes the meaning of a command.
   results as the command line, through the same library calls.
 - It goes step by step: the workflow, its inputs, its options, a preview, the
   run and its results (DEC-17). Going back a step keeps what was entered. After
-  the results, another batch can be started without leaving.
+  the results, another batch can be started without leaving. Overwriting has to
+  be asked for in each batch (DEC-3): once one has run, it is off again, whichever
+  way the user goes on. A run that was refused before it began doesn't count.
 - Inputs are picked in a file browser that starts in the current folder. Any
   mix of files and folders can be picked for one batch, also from different
   folders. The browser offers only folders and the files the workflow accepts.

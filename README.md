@@ -51,10 +51,11 @@ during a run asks first, while the work goes on; Ctrl-C while it asks stops at
 once.
 
 Unless you choose otherwise, results go beside their inputs, and those that
-already exist are skipped. Every new batch starts from that again. A folder or
-file name that you type counts from the folder `ffflow` was started in, and `~` is
-your home folder. When its input or output isn't a terminal, `ffflow` prints the
-help instead.
+already exist are skipped. "Another batch" after the results starts from that
+again. Going back to the files instead keeps what you picked and set, except
+overwriting, which is off again after every run. A folder or file name that you
+type counts from the folder `ffflow` was started in, and `~` is your home folder.
+When its input or output isn't a terminal, `ffflow` prints the help instead.
 
 ### `cover`: MP3 files to videos
 
