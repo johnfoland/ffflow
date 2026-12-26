@@ -10,8 +10,9 @@ import (
 	"syscall"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
+
+	"github.com/johnfoland/ffflow"
 )
 
 // inTerminal reports whether both input and output are a terminal. /dev/null,
@@ -32,7 +33,11 @@ func runTUI(ctx context.Context, opts ...tea.ProgramOption) error {
 		tea.WithoutSignalHandler(),
 		tea.WithInput(terminalInput{File: os.Stdin, gone: end}),
 	}, opts...)
-	_, err := tea.NewProgram(newTUI(), opts...).Run()
+	folder, err := os.Getwd()
+	if err != nil {
+		return &runError{error: err}
+	}
+	_, err = tea.NewProgram(newTUI(folder), opts...).Run()
 	switch {
 	case err == nil:
 		return nil
@@ -58,25 +63,47 @@ func (in terminalInput) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// step is where the user is on the way to a finished batch (DEC-17).
+type step int
+
+const (
+	stepWorkflow step = iota
+	stepFiles
+	stepPreview
+)
+
 // tui is the state of the terminal interface.
 type tui struct {
 	width, height int
+	step          step
 
 	workflows []workflow
 	workflow  int // The one chosen, or about to be.
+	files     browser
+	preview   preview
 }
 
-// workflow is what the interface knows about a workflow.
+// workflow is what the interface needs to know about a workflow.
 type workflow struct {
 	name, about string
+	accept      []string
+	plan        func(ffflow.Batch) (*ffflow.Plan, error)
 }
 
-func newTUI() *tui {
+// newTUI makes an interface that starts in a folder.
+func newTUI(folder string) *tui {
 	return &tui{
 		workflows: []workflow{
-			{name: "mute", about: newMuteCmd().Short},
-			{name: "yoyo", about: newYoyoCmd().Short},
+			{
+				name: "mute", about: newMuteCmd().Short, accept: ffflow.MuteOptions{}.Extensions(),
+				plan: func(b ffflow.Batch) (*ffflow.Plan, error) { return ffflow.PlanMute(ffflow.MuteOptions{Batch: b}) },
+			},
+			{
+				name: "yoyo", about: newYoyoCmd().Short, accept: ffflow.YoyoOptions{}.Extensions(),
+				plan: func(b ffflow.Batch) (*ffflow.Plan, error) { return ffflow.PlanYoyo(ffflow.YoyoOptions{Batch: b}) },
+			},
 		},
+		files: browser{start: folder, dir: folder, entries: fixedEntries(folder)},
 	}
 }
 
@@ -88,16 +115,44 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case tea.KeyPressMsg:
 		return m, m.press(msg.String())
+	case folderMsg:
+		m.files.show(msg)
+	case planMsg:
+		m.preview.show(msg)
 	}
 	return m, nil
 }
 
 func (m *tui) press(key string) tea.Cmd {
-	switch key {
-	case "ctrl+c", "q":
+	if key == "ctrl+c" || key == "q" {
 		return tea.Quit
-	default:
+	}
+	switch m.step {
+	case stepWorkflow:
+		if key == "enter" {
+			m.step = stepFiles
+			m.files.accept = m.workflows[m.workflow].accept
+			return m.files.reload()
+		}
 		moveCursor(&m.workflow, len(m.workflows), 1, key)
+	case stepFiles:
+		switch {
+		case key == "p" && len(m.files.picked) == 0:
+			m.files.notice = "Pick a file or a folder first, with the space bar."
+		case key == "p":
+			m.step = stepPreview
+			return m.preview.check(m.workflows[m.workflow], m.files.inputs())
+		case key == "esc" && !m.files.inPicked:
+			m.step = stepWorkflow
+		default:
+			return m.files.press(key)
+		}
+	case stepPreview:
+		if key == "esc" {
+			m.step = stepFiles
+			return m.files.reload()
+		}
+		m.preview.list.press(key)
 	}
 	return nil
 }
@@ -112,76 +167,78 @@ func (m *tui) View() tea.View {
 }
 
 func (m *tui) draw() string {
-	var body []string
-	for i, w := range m.workflows {
-		body = append(body, row(i == m.workflow, w.name+"   "+w.about, m.width))
+	switch m.step {
+	case stepFiles:
+		return m.drawFiles()
+	case stepPreview:
+		return m.drawPreview()
 	}
-	return m.layout("What do you want to do?", body, "↑↓", "move", "q", "quit")
+	var rows []string
+	for _, w := range m.workflows {
+		rows = append(rows, w.name+"   "+w.about)
+	}
+	return m.layout("what do you want to do?", func(room int) []string {
+		return drawList(&scroller{}, rows, m.workflow, m.width, room)
+	}, "↑↓", "move", "enter", "choose", "q", "quit")
 }
 
-// layout puts a title at the top of the screen, the keys that can be used at
-// the bottom, given as pairs of key and effect, and the body between them.
-func (m *tui) layout(title string, body []string, keys ...string) string {
-	lines := append([]string{bold.Styled(ansi.Truncate("FFflow: "+title, m.width, "…")), ""}, body...)
-	footer := append([]string{""}, m.keyLines(keys)...)
-	room := max(m.height-len(footer), 0)
-	lines = lines[:min(len(lines), room)]
-	for len(lines) < room {
-		lines = append(lines, "")
-	}
-	lines = append(lines, footer...)
-	return strings.Join(lines[:m.height], "\n")
+// preview is the step that shows what a batch would do.
+type preview struct {
+	checking int // Counts the checks, to know the last one.
+	busy     bool
+	plan     *ffflow.Plan
+	err      error
+	list     scroller
 }
 
-func (m *tui) keyLines(keys []string) []string {
-	var lines []string
-	line, used := "", 0
-	for i := 0; i+1 < len(keys); i += 2 {
-		width := ansi.StringWidth(keys[i] + " " + keys[i+1])
-		if used > 0 && used+3+width > m.width {
-			lines = append(lines, line)
-			line, used = "", 0
+// planMsg is the outcome of checking a batch.
+type planMsg struct {
+	checking int
+	plan     *ffflow.Plan
+	err      error
+}
+
+// check plans a batch, in the background for the reason [browser.open] gives.
+func (p *preview) check(w workflow, inputs []string) tea.Cmd {
+	*p = preview{checking: p.checking + 1, busy: true}
+	checking := p.checking
+	return func() tea.Msg {
+		plan, err := w.plan(ffflow.Batch{Inputs: inputs})
+		return planMsg{checking: checking, plan: plan, err: err}
+	}
+}
+
+func (p *preview) show(msg planMsg) {
+	if msg.checking == p.checking {
+		p.busy, p.plan, p.err = false, msg.plan, msg.err
+	}
+}
+
+func (m *tui) drawPreview() string {
+	p := &m.preview
+	title, keys := m.workflows[m.workflow].name+": preview", []string{"esc", "back to the files", "q", "quit"}
+	var text strings.Builder
+	switch {
+	case p.busy:
+		text.WriteString("Checking the files…")
+	case p.err != nil:
+		title = m.workflows[m.workflow].name + ": this can't run"
+		text.WriteString(p.err.Error() + "\n\n")
+		if errors.Is(p.err, ffflow.ErrFFmpegNotFound) {
+			text.WriteString("Install FFmpeg 5.1 or later, then come back to this preview.\n")
 		}
-		if used > 0 {
-			line += "   "
-			used += 3
+		text.WriteString("Nothing was written.")
+	default:
+		skipped := 0
+		for _, item := range p.plan.Items() {
+			if item.Skip {
+				skipped++
+			}
 		}
-		line += bold.Styled(keys[i]) + " " + faint.Styled(keys[i+1])
-		used += width
+		title += fmt.Sprintf(", %d to write and %d to skip", len(p.plan.Items())-skipped, skipped)
+		showPlan(&text, p.plan)
 	}
-	return append(lines, line)
-}
-
-var (
-	bold     = ansi.Style{}.Bold()
-	faint    = ansi.Style{}.Faint()
-	reversed = ansi.Style{}.Reverse(true)
-)
-
-// row draws one line of a list, marked when the cursor is on it.
-func row(current bool, text string, width int) string {
-	if current {
-		return reversed.Styled(ansi.Truncate("> "+text, width, "…"))
-	}
-	return ansi.Truncate("  "+text, width, "…")
-}
-
-// moveCursor moves the cursor in a list of n when key is one that does. page is
-// how many entries are visible.
-func moveCursor(cursor *int, n, page int, key string) {
-	switch key {
-	case "up", "k":
-		*cursor--
-	case "down", "j":
-		*cursor++
-	case "pgup":
-		*cursor -= page
-	case "pgdown":
-		*cursor += page
-	case "home", "g":
-		*cursor = 0
-	case "end", "G":
-		*cursor = n - 1
-	}
-	*cursor = max(min(*cursor, n-1), 0)
+	return m.layout(title, func(room int) []string {
+		return p.list.view(textLines(text.String(), m.width), room)
+	}, append([]string{"↑↓", "scroll"}, keys...)...)
 }
