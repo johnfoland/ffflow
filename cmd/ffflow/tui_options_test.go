@@ -158,6 +158,7 @@ func TestInterfaceOverwrites(t *testing.T) {
 		return string(content) == mine
 	}
 	write()
+	touch(t, "clip_yoyo.mp4")
 	before := files(t)
 
 	d := drive(t)
@@ -189,6 +190,45 @@ func TestInterfaceOverwrites(t *testing.T) {
 	if d.waitFor("Skipped, already there (1)"); !isMine() {
 		t.Error("overwriting was still on for the next batch")
 	}
+
+	// Going back from the results keeps the rest, but not overwriting.
+	d.press("a")
+	run(true)
+	d.waitFor("Written (1)")
+	write()
+	d.press("esc")
+	d.settle()
+	d.press("o")
+	d.waitFor("(x) skip")
+	d.press("enter")
+	d.sameAsDryRun("mute")
+	d.waitFor("0 to write and 1 to skip")
+	d.press("esc", "esc")
+	d.settle()
+	d.press("esc")
+	d.choose("yoyo")
+	d.preview()
+	d.sameAsDryRun("yoyo")
+	d.waitFor("0 to write and 1 to skip")
+
+	// A run that is refused before it begins is still the same batch.
+	d.press("esc")
+	d.change("Existing outputs", "overwrite")
+	d.press("enter")
+	d.waitFor("1 to write and 0 to skip")
+	if err := os.Remove("clip_yoyo.mp4"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("clip.mp4", "clip_yoyo.mp4"); err != nil {
+		t.Fatal(err)
+	}
+	d.press("enter")
+	d.waitFor("this didn't run")
+	d.press("esc")
+	d.settle()
+	d.press("o")
+	d.waitFor("(x) overwrite")
+
 	if got := files(t); !slices.Equal(got, before) {
 		t.Errorf("the files are %q, were %q", got, before)
 	}
