@@ -20,7 +20,7 @@ import (
 )
 
 // waitLimit ends a test that waits for something that never happens.
-const waitLimit = 30 * time.Second
+const waitLimit = 20 * time.Second
 
 // session is the ffflow command running in a pseudo-terminal, with an
 // emulator that shows what someone would see.
@@ -111,10 +111,10 @@ func (s *session) show() {
 
 // closeTerminal closes the terminal's window. A file can't really be closed
 // while it is being read, so a key first makes the command print something.
-func (s *session) closeTerminal() {
+func (s *session) closeTerminal(key string) {
 	s.t.Helper()
 	s.closing.Store(true)
-	s.press("j")
+	s.press(key)
 }
 
 func (s *session) text() string {
@@ -209,7 +209,7 @@ func TestInterfaceEndedFromOutside(t *testing.T) {
 	t.Run("closed terminal", func(t *testing.T) {
 		s := startSession(t, nil)
 		s.waitFor("yoyo")
-		s.closeTerminal()
+		s.closeTerminal("j")
 		s.waitExit(130)
 	})
 	t.Run("closed terminal without a signal", func(t *testing.T) {
@@ -217,7 +217,7 @@ func TestInterfaceEndedFromOutside(t *testing.T) {
 			cmd.Path, cmd.Args = "/bin/sh", []string{"sh", "-c", `trap "" HUP; exec "$0"`, cmd.Path}
 		})
 		s.waitFor("yoyo")
-		s.closeTerminal()
+		s.closeTerminal("j")
 		s.waitExit(130)
 	})
 }

@@ -37,7 +37,11 @@ func runTUI(ctx context.Context, opts ...tea.ProgramOption) error {
 	if err != nil {
 		return &runError{error: err}
 	}
-	_, err = tea.NewProgram(newTUI(folder), opts...).Run()
+	var program *tea.Program
+	runner := newRunner(ctx, func(msg tea.Msg) { program.Send(msg) })
+	defer runner.close()
+	program = tea.NewProgram(newTUI(folder, runner), opts...)
+	_, err = program.Run()
 	switch {
 	case err == nil:
 		return nil
@@ -70,6 +74,8 @@ const (
 	stepWorkflow step = iota
 	stepFiles
 	stepPreview
+	stepRun
+	stepResults
 )
 
 // tui is the state of the terminal interface.
@@ -81,6 +87,8 @@ type tui struct {
 	workflow  int // The one chosen, or about to be.
 	files     browser
 	preview   preview
+	batch     batch
+	runner    *runner
 }
 
 // workflow is what the interface needs to know about a workflow.
@@ -91,7 +99,7 @@ type workflow struct {
 }
 
 // newTUI makes an interface that starts in a folder.
-func newTUI(folder string) *tui {
+func newTUI(folder string, runner *runner) *tui {
 	return &tui{
 		workflows: []workflow{
 			{
@@ -103,7 +111,8 @@ func newTUI(folder string) *tui {
 				plan: func(b ffflow.Batch) (*ffflow.Plan, error) { return ffflow.PlanYoyo(ffflow.YoyoOptions{Batch: b}) },
 			},
 		},
-		files: browser{start: folder, dir: folder, entries: fixedEntries(folder)},
+		runner: runner,
+		files:  browser{start: folder, dir: folder, entries: fixedEntries(folder)},
 	}
 }
 
@@ -119,11 +128,18 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.files.show(msg)
 	case planMsg:
 		m.preview.show(msg)
+	case progressMsg:
+		m.batch.progress(ffflow.Progress(msg))
+	case doneMsg:
+		m.endBatch(msg)
 	}
 	return m, nil
 }
 
 func (m *tui) press(key string) tea.Cmd {
+	if m.step == stepRun {
+		return m.pressRun(key)
+	}
 	if key == "ctrl+c" || key == "q" {
 		return tea.Quit
 	}
@@ -148,11 +164,16 @@ func (m *tui) press(key string) tea.Cmd {
 			return m.files.press(key)
 		}
 	case stepPreview:
-		if key == "esc" {
+		switch {
+		case key == "esc":
 			m.step = stepFiles
 			return m.files.reload()
+		case key == "enter" && m.preview.plan != nil:
+			return m.startBatch()
 		}
 		m.preview.list.press(key)
+	case stepResults:
+		return m.pressResults(key)
 	}
 	return nil
 }
@@ -172,6 +193,10 @@ func (m *tui) draw() string {
 		return m.drawFiles()
 	case stepPreview:
 		return m.drawPreview()
+	case stepRun:
+		return m.drawRun()
+	case stepResults:
+		return m.drawResults()
 	}
 	var rows []string
 	for _, w := range m.workflows {
@@ -237,6 +262,7 @@ func (m *tui) drawPreview() string {
 		}
 		title += fmt.Sprintf(", %d to write and %d to skip", len(p.plan.Items())-skipped, skipped)
 		showPlan(&text, p.plan)
+		keys = append([]string{"enter", "run"}, keys...)
 	}
 	return m.layout(title, func(room int) []string {
 		return p.list.view(textLines(text.String(), m.width), room)

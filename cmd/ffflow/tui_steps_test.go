@@ -30,7 +30,10 @@ func drive(t *testing.T) *driver {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &driver{t: t, m: newTUI(folder), msgs: make(chan tea.Msg)}
+	d := &driver{t: t, msgs: make(chan tea.Msg)}
+	runner := newRunner(t.Context(), d.send)
+	t.Cleanup(runner.close)
+	d.m = newTUI(folder, runner)
 	d.resize(80, 24)
 	return d
 }
@@ -42,12 +45,14 @@ func (d *driver) update(msg tea.Msg) {
 	}
 	_, cmd := d.m.Update(msg)
 	if cmd != nil {
-		go func() {
-			select {
-			case d.msgs <- cmd():
-			case <-d.t.Context().Done():
-			}
-		}()
+		go func() { d.send(cmd()) }()
+	}
+}
+
+func (d *driver) send(msg tea.Msg) {
+	select {
+	case d.msgs <- msg:
+	case <-d.t.Context().Done():
 	}
 }
 

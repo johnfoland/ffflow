@@ -78,9 +78,15 @@ func moveCursor(cursor *int, n, page int, key string) {
 // scroller shows as many lines as fit.
 type scroller struct {
 	top, page, count int
+	// follows keeps the end visible as lines are added, unless the user
+	// scrolled away from it.
+	follows, atEnd bool
 }
 
-func (s *scroller) press(key string) { moveCursor(&s.top, s.count, s.page, key) }
+func (s *scroller) press(key string) {
+	moveCursor(&s.top, s.count, s.page, key)
+	s.atEnd = s.top >= s.count-s.page
+}
 
 // view returns the lines that are visible in the given height. When they don't
 // all fit, the last one says which they are.
@@ -92,6 +98,9 @@ func (s *scroller) view(lines []string, height int) []string {
 		return lines
 	}
 	s.page = max(height-1, 1)
+	if s.follows && s.atEnd {
+		s.top = len(lines)
+	}
 	s.top = max(min(s.top, len(lines)-s.page), 0)
 	visible := append([]string{}, lines[s.top:s.top+s.page]...)
 	if height > 1 {

@@ -76,9 +76,7 @@ func files(t *testing.T) []string {
 	return paths
 }
 
-// mediaFolder makes a folder with two short MP3 files, one of them in album/,
-// and an image the current one.
-func mediaFolder(t *testing.T) []string {
+func needFFmpeg(t *testing.T) {
 	t.Helper()
 	for _, tool := range []string{"ffmpeg", "ffprobe"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -88,6 +86,13 @@ func mediaFolder(t *testing.T) []string {
 			t.Skip(err)
 		}
 	}
+}
+
+// mediaFolder makes a folder with two short MP3 files, one of them in album/,
+// and an image the current one.
+func mediaFolder(t *testing.T) []string {
+	t.Helper()
+	needFFmpeg(t)
 	t.Chdir(t.TempDir())
 	if err := os.Mkdir("album", 0o755); err != nil {
 		t.Fatal(err)
