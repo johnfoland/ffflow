@@ -69,9 +69,9 @@ func newRootCmd(version string) *cobra.Command {
 		Short: "Run FFmpeg workflows",
 		Long: `Run FFmpeg workflows on many files at once.
 
-Without a command, ffflow opens a terminal interface to pick files, check what
-will be written and follow the work. It has mute and yoyo so far. When its input
-or output isn't a terminal, it prints this help.
+Without a command, ffflow opens a terminal interface for all of them, to pick
+files, set the options, check what will be written and follow the work. When its
+input or output isn't a terminal, it prints this help.
 
 FFflow needs ffmpeg and ffprobe, version 5.1 or later, on PATH.`,
 		Version:       version,

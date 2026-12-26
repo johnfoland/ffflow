@@ -342,7 +342,9 @@ func TestRunCoverOverwrites(t *testing.T) {
 // the bit rate at its start: too short when that is high, too long when low.
 func TestRunCoverUnknownLength(t *testing.T) {
 	mediaFolder(t)
-	const noise, tone = "anoisesrc=duration=3:amplitude=0.5", "sine=duration=3"
+	// The seed is fixed because how much AAC changes noise depends on it, and
+	// comes close to what checkCover allows with some.
+	const noise, tone = "anoisesrc=duration=3:amplitude=0.5:seed=1", "sine=duration=3"
 	for name, parts := range map[string][2]string{"short.mp3": {noise, tone}, "long.mp3": {tone, noise}} {
 		tool(t, "ffmpeg", "-f", "lavfi", "-i", parts[0], "-f", "lavfi", "-i", parts[1],
 			"-filter_complex", "concat=v=0:a=1", "-c:a", "libmp3lame", "-q:a", "4", "-write_xing", "0", name)

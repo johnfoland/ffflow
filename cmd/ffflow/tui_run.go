@@ -108,6 +108,11 @@ func (m *tui) endBatch(msg doneMsg) {
 	b := &m.batch
 	b.cancel() // Frees the context.
 	b.ended, b.results, b.err = true, msg.results, msg.err
+	// Overwriting is asked for in each batch (DEC-3, design.md §7). A refused run
+	// has no results: that batch is still to be corrected.
+	if b.results != nil {
+		m.options.existing = existingSkip
+	}
 	// An open question stays until it is answered. Otherwise the key meant for
 	// it would do something else in the results.
 	if b.asking == askNothing {
@@ -242,6 +247,9 @@ func (m *tui) pressResults(key string) tea.Cmd {
 	case "a":
 		m.step = stepWorkflow
 		m.files.picked, m.files.inPicked = nil, false
+		m.options = options{}
+		// The count stays, so that a late answer isn't taken for a new one.
+		m.images = browser{start: m.images.start, image: true, reading: m.images.reading}
 	case "esc":
 		m.step = stepFiles
 		return m.files.reload()

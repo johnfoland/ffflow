@@ -186,8 +186,8 @@ func TestInterfaceOpensAndQuits(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := startSession(t, nil)
 			s.waitFor("yoyo")
-			if screen := s.text(); !shows(screen, "mute") || shows(screen, "cover") {
-				t.Errorf("it doesn't list just mute and yoyo:\n%s", screen)
+			for _, name := range []string{"cover", "mute"} {
+				s.waitFor(name)
 			}
 			s.press(key)
 			s.waitExit(0)

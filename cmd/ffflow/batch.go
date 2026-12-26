@@ -66,12 +66,15 @@ func runPlan(cmd *cobra.Command, plan *ffflow.Plan, dryRun bool) error {
 
 func showPlan(w io.Writer, plan *ffflow.Plan) {
 	for _, item := range plan.Items() {
-		if item.Skip {
-			printf(w, "Would skip %s: it already exists\n", printable(item.Output))
-		} else {
-			printf(w, "Would write %s from %s\n", printable(item.Output), printable(item.Input))
-		}
+		printf(w, "%s\n", planLine(item))
 	}
+}
+
+func planLine(item ffflow.Item) string {
+	if item.Skip {
+		return fmt.Sprintf("Would skip %s: it already exists", printable(item.Output))
+	}
+	return fmt.Sprintf("Would write %s from %s", printable(item.Output), printable(item.Input))
 }
 
 // showResults lists the files by what became of them.

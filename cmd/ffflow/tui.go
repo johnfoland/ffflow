@@ -73,6 +73,8 @@ type step int
 const (
 	stepWorkflow step = iota
 	stepFiles
+	stepOptions
+	stepImage
 	stepPreview
 	stepRun
 	stepResults
@@ -86,6 +88,8 @@ type tui struct {
 	workflows []workflow
 	workflow  int // The one chosen, or about to be.
 	files     browser
+	options   options
+	images    browser // For the image among the options.
 	preview   preview
 	batch     batch
 	runner    *runner
@@ -95,25 +99,45 @@ type tui struct {
 type workflow struct {
 	name, about string
 	accept      []string
-	plan        func(ffflow.Batch) (*ffflow.Plan, error)
+	// options lists the options as they are now: one can depend on another.
+	options func(o *options, start string) []option
+	// prepare reads the workflow's own options. Its error is an [*optionError].
+	prepare func(o *options, batch ffflow.Batch) (planner, error)
 }
 
 // newTUI makes an interface that starts in a folder.
 func newTUI(folder string, runner *runner) *tui {
-	return &tui{
+	m := &tui{
 		workflows: []workflow{
 			{
-				name: "mute", about: newMuteCmd().Short, accept: ffflow.MuteOptions{}.Extensions(),
-				plan: func(b ffflow.Batch) (*ffflow.Plan, error) { return ffflow.PlanMute(ffflow.MuteOptions{Batch: b}) },
+				name: "cover", about: newCoverCmd().Short, accept: ffflow.CoverOptions{}.Extensions(),
+				options: (*options).coverOptions, prepare: (*options).cover,
+			},
+			{
+				name: "extend", about: newExtendCmd().Short, accept: ffflow.ExtendOptions{}.Extensions(),
+				options: (*options).extendOptions, prepare: (*options).extend,
 			},
 			{
 				name: "yoyo", about: newYoyoCmd().Short, accept: ffflow.YoyoOptions{}.Extensions(),
-				plan: func(b ffflow.Batch) (*ffflow.Plan, error) { return ffflow.PlanYoyo(ffflow.YoyoOptions{Batch: b}) },
+				options: (*options).batchOptions,
+				prepare: func(_ *options, b ffflow.Batch) (planner, error) {
+					return func() (*ffflow.Plan, error) { return ffflow.PlanYoyo(ffflow.YoyoOptions{Batch: b}) }, nil
+				},
+			},
+			{
+				name: "mute", about: newMuteCmd().Short, accept: ffflow.MuteOptions{}.Extensions(),
+				options: (*options).batchOptions,
+				prepare: func(_ *options, b ffflow.Batch) (planner, error) {
+					return func() (*ffflow.Plan, error) { return ffflow.PlanMute(ffflow.MuteOptions{Batch: b}) }, nil
+				},
 			},
 		},
 		runner: runner,
-		files:  browser{start: folder, dir: folder, entries: fixedEntries(folder)},
+		files:  browser{start: folder, dir: folder},
+		images: browser{start: folder, image: true},
 	}
+	m.files.entries = m.files.fixedEntries(folder)
+	return m
 }
 
 func (m *tui) Init() tea.Cmd { return nil }
@@ -123,9 +147,18 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case tea.KeyPressMsg:
+		if m.step == stepOptions {
+			return m, m.pressOptions(msg)
+		}
 		return m, m.press(msg.String())
+	case tea.PasteMsg:
+		m.paste(msg.Content)
 	case folderMsg:
-		m.files.show(msg)
+		if msg.image {
+			m.images.show(msg)
+		} else {
+			m.files.show(msg)
+		}
 	case planMsg:
 		m.preview.show(msg)
 	case progressMsg:
@@ -146,28 +179,28 @@ func (m *tui) press(key string) tea.Cmd {
 	switch m.step {
 	case stepWorkflow:
 		if key == "enter" {
-			m.step = stepFiles
+			m.step, m.options.cursor = stepFiles, 0
 			m.files.accept = m.workflows[m.workflow].accept
 			return m.files.reload()
 		}
 		moveCursor(&m.workflow, len(m.workflows), 1, key)
 	case stepFiles:
 		switch {
-		case key == "p" && len(m.files.picked) == 0:
+		case key == "o" && len(m.files.picked) == 0:
 			m.files.notice = "Pick a file or a folder first, with the space bar."
-		case key == "p":
-			m.step = stepPreview
-			return m.preview.check(m.workflows[m.workflow], m.files.inputs())
+		case key == "o":
+			m.step, m.options.notice = stepOptions, ""
 		case key == "esc" && !m.files.inPicked:
 			m.step = stepWorkflow
 		default:
 			return m.files.press(key)
 		}
+	case stepImage:
+		return m.pressImage(key)
 	case stepPreview:
 		switch {
 		case key == "esc":
-			m.step = stepFiles
-			return m.files.reload()
+			m.step = stepOptions
 		case key == "enter" && m.preview.plan != nil:
 			return m.startBatch()
 		}
@@ -191,6 +224,10 @@ func (m *tui) draw() string {
 	switch m.step {
 	case stepFiles:
 		return m.drawFiles()
+	case stepOptions:
+		return m.drawOptions()
+	case stepImage:
+		return m.drawImages()
 	case stepPreview:
 		return m.drawPreview()
 	case stepRun:
@@ -212,6 +249,7 @@ type preview struct {
 	checking int // Counts the checks, to know the last one.
 	busy     bool
 	plan     *ffflow.Plan
+	replaces []bool // For each file of the plan, whether its output is replaced.
 	err      error
 	list     scroller
 }
@@ -220,28 +258,36 @@ type preview struct {
 type planMsg struct {
 	checking int
 	plan     *ffflow.Plan
+	replaces []bool
 	err      error
 }
 
 // check plans a batch, in the background for the reason [browser.open] gives.
-func (p *preview) check(w workflow, inputs []string) tea.Cmd {
+func (p *preview) check(plan planner, overwrite bool) tea.Cmd {
 	*p = preview{checking: p.checking + 1, busy: true}
 	checking := p.checking
 	return func() tea.Msg {
-		plan, err := w.plan(ffflow.Batch{Inputs: inputs})
-		return planMsg{checking: checking, plan: plan, err: err}
+		msg := planMsg{checking: checking}
+		if msg.plan, msg.err = plan(); msg.err != nil {
+			return msg
+		}
+		for _, item := range msg.plan.Items() {
+			_, err := os.Lstat(item.Output)
+			msg.replaces = append(msg.replaces, overwrite && err == nil)
+		}
+		return msg
 	}
 }
 
 func (p *preview) show(msg planMsg) {
 	if msg.checking == p.checking {
-		p.busy, p.plan, p.err = false, msg.plan, msg.err
+		p.busy, p.plan, p.replaces, p.err = false, msg.plan, msg.replaces, msg.err
 	}
 }
 
 func (m *tui) drawPreview() string {
 	p := &m.preview
-	title, keys := m.workflows[m.workflow].name+": preview", []string{"esc", "back to the files", "q", "quit"}
+	title, keys := m.workflows[m.workflow].name+": preview", []string{"esc", "back to the options", "q", "quit"}
 	var text strings.Builder
 	switch {
 	case p.busy:
@@ -254,14 +300,30 @@ func (m *tui) drawPreview() string {
 		}
 		text.WriteString("Nothing was written.")
 	default:
-		skipped := 0
-		for _, item := range p.plan.Items() {
-			if item.Skip {
+		skipped, replaced := 0, 0
+		var lines strings.Builder
+		for i, item := range p.plan.Items() {
+			line := planLine(item)
+			switch {
+			case item.Skip:
 				skipped++
+			case p.replaces[i]:
+				replaced++
+				line += ", replacing the one there"
 			}
+			lines.WriteString(line + "\n")
 		}
 		title += fmt.Sprintf(", %d to write and %d to skip", len(p.plan.Items())-skipped, skipped)
-		showPlan(&text, p.plan)
+		for _, option := range m.optionList() {
+			if option.image != nil {
+				text.WriteString("The image is " + printable(*option.image) + ".\n\n")
+			}
+		}
+		if replaced > 0 {
+			fmt.Fprintf(&text, "Overwriting is on: %s will be replaced.\n\n",
+				count(replaced, "file that already exists", "files that already exist"))
+		}
+		text.WriteString(lines.String())
 		keys = append([]string{"enter", "run"}, keys...)
 	}
 	return m.layout(title, func(room int) []string {
