@@ -39,7 +39,7 @@ func TestInterfaceRunsBatches(t *testing.T) {
 		"Skipped, already there (1):\n  loops/b_mute.mov\n",
 		"Failed (1):\n  \"loops/a.mkv\" failed: ", "Invalid data found",
 	} {
-		if !strings.Contains(d.screen(), want) {
+		if !shows(d.screen(), want) {
 			t.Errorf("the results don't say %q:\n%s", want, d.screen())
 		}
 	}
@@ -70,7 +70,7 @@ func TestInterfaceRunsBatches(t *testing.T) {
 	}
 	d.press("enter")
 	d.waitFor("this didn't run")
-	if screen := d.screen(); !strings.Contains(screen, "is also a file this") {
+	if screen := d.screen(); !shows(screen, "is also a file this") {
 		t.Errorf("it doesn't say why:\n%s", screen)
 	}
 	d.press("q")

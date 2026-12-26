@@ -101,7 +101,7 @@ func (d *driver) screen() string {
 func (d *driver) waitFor(text string) {
 	d.t.Helper()
 	limit := time.After(waitLimit)
-	for !strings.Contains(d.screen(), text) {
+	for !shows(d.screen(), text) {
 		select {
 		case msg := <-d.msgs:
 			d.update(msg)
@@ -191,11 +191,11 @@ func TestInterfacePreview(t *testing.T) {
 	before := files(t)
 
 	d := drive(t)
-	d.resize(300, 24) // For long temporary folders to stay on one line.
+	d.resize(1000, 24) // For long temporary folders to stay on one line.
 	d.press("enter")
 	d.settle()
 	for _, name := range []string{"notes", "song", "._clip", "broken"} {
-		if strings.Contains(d.screen(), name) {
+		if shows(d.screen(), name) {
 			t.Errorf("%s is offered:\n%s", name, d.screen())
 		}
 	}
@@ -217,7 +217,7 @@ func TestInterfacePreview(t *testing.T) {
 	}
 	want := check(t, 0, before, append([]string{"mute", "--dry-run"}, d.m.files.inputs()...)...)
 	for line := range strings.Lines(want) {
-		if !strings.Contains(d.screen(), strings.TrimSpace(line)) {
+		if !shows(d.screen(), strings.TrimSpace(line)) {
 			t.Errorf("--dry-run says %q, the preview doesn't:\n%s", line, d.screen())
 		}
 	}
@@ -245,7 +245,7 @@ func TestInterfaceRefusedBatch(t *testing.T) {
 	d.pick("other.mp4")
 	d.press("p")
 	d.waitFor("clip_yoyo.mp4")
-	if screen := d.screen(); !strings.Contains(screen, "can't run") || !strings.Contains(screen, "would both be written") {
+	if screen := d.screen(); !shows(screen, "can't run") || !shows(screen, "would both be written") {
 		t.Errorf("it doesn't say why the batch is refused:\n%s", screen)
 	}
 
@@ -256,7 +256,7 @@ func TestInterfaceRefusedBatch(t *testing.T) {
 	d.goTo("clip.mkv")
 	d.press("space", "p")
 	d.waitFor("2 to write and 0 to skip")
-	if screen := d.screen(); !strings.Contains(screen, "clip.mov") || !strings.Contains(screen, "other_yoyo.mp4") {
+	if screen := d.screen(); !shows(screen, "clip.mov") || !shows(screen, "other_yoyo.mp4") {
 		t.Errorf("the rest of what was picked is lost:\n%s", screen)
 	}
 

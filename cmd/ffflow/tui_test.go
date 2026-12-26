@@ -125,11 +125,17 @@ func (s *session) text() string {
 	return strings.Join(lines, "\n")
 }
 
+// shows reports whether a screen shows text, wherever its lines are broken: that
+// depends on how long the path of the temporary folder is.
+func shows(screen, text string) bool {
+	return strings.Contains(strings.Join(strings.Fields(screen), " "), strings.Join(strings.Fields(text), " "))
+}
+
 // waitFor waits until the screen shows text.
 func (s *session) waitFor(text string) {
 	s.t.Helper()
 	limit := time.After(waitLimit)
-	for !strings.Contains(s.text(), text) {
+	for !shows(s.text(), text) {
 		select {
 		case <-s.changed:
 		case <-limit:
@@ -180,7 +186,7 @@ func TestInterfaceOpensAndQuits(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := startSession(t, nil)
 			s.waitFor("yoyo")
-			if screen := s.text(); !strings.Contains(screen, "mute") || strings.Contains(screen, "cover") {
+			if screen := s.text(); !shows(screen, "mute") || shows(screen, "cover") {
 				t.Errorf("it doesn't list just mute and yoyo:\n%s", screen)
 			}
 			s.press(key)
