@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/johnfoland/ffflow/compare/v0.1.2...v0.2.0) (2026-12-26)
+
+
+### Features
+
+* **tui:** add a terminal interface for mute and yoyo ([#42](https://github.com/johnfoland/ffflow/issues/42)) ([7520083](https://github.com/johnfoland/ffflow/commit/752008310291206139a337e34f0adaf8b3fc8833))
+* **tui:** add cover, extend and all options to the terminal interface ([#48](https://github.com/johnfoland/ffflow/issues/48)) ([a70cae1](https://github.com/johnfoland/ffflow/commit/a70cae1e869ea4acf1be9e6e3f32433b7ceb05c2)), refs [#2](https://github.com/johnfoland/ffflow/issues/2) [#45](https://github.com/johnfoland/ffflow/issues/45)
+
 ## [0.1.2](https://github.com/johnfoland/ffflow/compare/v0.1.1...v0.1.2) (2026-12-25)
 
 
