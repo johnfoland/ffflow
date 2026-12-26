@@ -242,6 +242,7 @@ func (m *tui) pressResults(key string) tea.Cmd {
 	case "a":
 		m.step = stepWorkflow
 		m.files.picked, m.files.inPicked = nil, false
+		m.options = options{}
 	case "esc":
 		m.step = stepFiles
 		return m.files.reload()

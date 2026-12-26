@@ -65,8 +65,24 @@ func (d *driver) resize(width, height int) {
 var keyCodes = map[string]tea.KeyPressMsg{
 	"enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}, "tab": {Code: tea.KeyTab},
 	"space": {Code: tea.KeySpace, Text: " "}, "ctrl+c": {Code: 'c', Mod: tea.ModCtrl},
-	"up": {Code: tea.KeyUp}, "down": {Code: tea.KeyDown}, "left": {Code: tea.KeyLeft},
+	"up": {Code: tea.KeyUp}, "down": {Code: tea.KeyDown}, "left": {Code: tea.KeyLeft}, "right": {Code: tea.KeyRight},
+	"backspace": {Code: tea.KeyBackspace}, "ctrl+u": {Code: 'u', Mod: tea.ModCtrl},
 	"home": {Code: tea.KeyHome}, "end": {Code: tea.KeyEnd}, "pgdown": {Code: tea.KeyPgDown},
+}
+
+// typeText types a text, and paste pastes one.
+func (d *driver) typeText(text string) {
+	d.t.Helper()
+	for _, r := range text {
+		d.update(tea.KeyPressMsg{Code: r, Text: string(r)})
+		d.screen()
+	}
+}
+
+func (d *driver) paste(text string) {
+	d.t.Helper()
+	d.update(tea.PasteMsg{Content: text})
+	d.screen()
 }
 
 func (d *driver) press(keys ...string) {
@@ -152,6 +168,58 @@ func (d *driver) pick(name string) {
 	d.press("space")
 }
 
+// choose starts a workflow from the list of them.
+func (d *driver) choose(workflow string) {
+	d.t.Helper()
+	d.goTo(workflow)
+	d.press("enter")
+	d.settle()
+}
+
+// option puts the cursor on an option.
+func (d *driver) option(name string) {
+	d.t.Helper()
+	for range 9 {
+		d.press("up")
+	}
+	for !shows(d.screen(), "> "+name) {
+		before := d.screen()
+		if d.press("down"); d.screen() == before {
+			d.t.Fatalf("there is no option %q:\n%s", name, before)
+		}
+	}
+}
+
+// change makes another choice for an option.
+func (d *driver) change(name, choice string) {
+	d.t.Helper()
+	d.option(name)
+	for before := d.screen(); !shows(d.screen(), "(x) "+choice); {
+		if d.press("right"); d.screen() == before {
+			d.t.Fatalf("%s can't be %q:\n%s", name, choice, before)
+		}
+	}
+}
+
+// preview goes from the files to the preview with the options as they are.
+func (d *driver) preview() {
+	d.t.Helper()
+	d.press("o", "enter")
+}
+
+// sameAsDryRun checks that the preview lists what the command would with these
+// arguments and the same inputs.
+func (d *driver) sameAsDryRun(args ...string) {
+	d.t.Helper()
+	d.waitFor("to write and")
+	args = append(append(args, "--dry-run"), d.m.files.inputs()...)
+	for line := range strings.Lines(check(d.t, 0, files(d.t), args...)) {
+		if !shows(d.screen(), strings.TrimSpace(line)) {
+			d.t.Errorf("ffflow %q says %q, the preview doesn't:\n%s", args, line, d.screen())
+		}
+	}
+}
+
 func touch(t *testing.T, paths ...string) {
 	t.Helper()
 	for _, path := range paths {
@@ -192,20 +260,19 @@ func TestInterfacePreview(t *testing.T) {
 
 	d := drive(t)
 	d.resize(1000, 24) // For long temporary folders to stay on one line.
-	d.press("enter")
-	d.settle()
+	d.choose("mute")
 	for _, name := range []string{"notes", "song", "._clip", "broken"} {
 		if shows(d.screen(), name) {
 			t.Errorf("%s is offered:\n%s", name, d.screen())
 		}
 	}
-	d.press("p")
+	d.press("o")
 	d.waitFor("Pick a file or a folder first")
 	d.pick("clip.mp4")
 	d.press("left")
 	d.open("elsewhere/")
 	d.pick("loops/")
-	d.press("p")
+	d.preview()
 	d.waitFor("2 to write and 1 to skip")
 
 	folder, err := filepath.EvalSymlinks(filepath.Join(root, "elsewhere", "loops"))
@@ -215,22 +282,17 @@ func TestInterfacePreview(t *testing.T) {
 	if got := d.m.files.inputs(); len(got) != 2 || got[0] != "clip.mp4" {
 		t.Errorf("the inputs are %q, want clip.mp4 and %s", got, folder)
 	}
-	want := check(t, 0, before, append([]string{"mute", "--dry-run"}, d.m.files.inputs()...)...)
-	for line := range strings.Lines(want) {
-		if !shows(d.screen(), strings.TrimSpace(line)) {
-			t.Errorf("--dry-run says %q, the preview doesn't:\n%s", line, d.screen())
-		}
-	}
+	d.sameAsDryRun("mute")
 	if got := files(t); !slices.Equal(got, before) {
 		t.Errorf("the files are %q, were %q", got, before)
 	}
 
 	// Another workflow still has what was picked.
+	d.press("esc", "esc")
+	d.settle()
 	d.press("esc")
-	d.settle()
-	d.press("esc", "down", "enter")
-	d.settle()
-	d.press("p")
+	d.choose("yoyo")
+	d.preview()
 	d.waitFor("clip_yoyo.mp4")
 }
 
@@ -239,22 +301,23 @@ func TestInterfaceRefusedBatch(t *testing.T) {
 	t.Chdir(t.TempDir())
 	touch(t, "clip.mkv", "clip.mov", "other.mp4")
 	d := drive(t)
-	d.press("down", "enter") // yoyo
+	d.choose("yoyo")
 	d.pick("clip.mkv")
 	d.pick("clip.mov")
 	d.pick("other.mp4")
-	d.press("p")
+	d.preview()
 	d.waitFor("clip_yoyo.mp4")
 	if screen := d.screen(); !shows(screen, "can't run") || !shows(screen, "would both be written") {
 		t.Errorf("it doesn't say why the batch is refused:\n%s", screen)
 	}
 
-	d.press("esc")
+	d.press("esc", "esc")
 	d.settle()
 	d.press("tab")
 	d.waitFor("what you picked")
 	d.goTo("clip.mkv")
-	d.press("space", "p")
+	d.press("space")
+	d.preview()
 	d.waitFor("2 to write and 0 to skip")
 	if screen := d.screen(); !shows(screen, "clip.mov") || !shows(screen, "other_yoyo.mp4") {
 		t.Errorf("the rest of what was picked is lost:\n%s", screen)
@@ -264,11 +327,11 @@ func TestInterfaceRefusedBatch(t *testing.T) {
 	if err := os.Remove("clip.mov"); err != nil {
 		t.Fatal(err)
 	}
-	d.press("esc", "p")
+	d.press("esc", "enter")
 	d.waitFor("no such file")
 	touch(t, "clip.mov")
 	t.Setenv("PATH", t.TempDir())
-	d.press("esc", "p")
+	d.press("esc", "enter")
 	d.waitFor("Install FFmpeg")
 }
 
@@ -283,7 +346,7 @@ func TestInterfaceUnreadableFolder(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod("closed", 0o755) })
 	d := drive(t)
-	d.press("enter")
+	d.choose("mute")
 	d.open("closed/")
 	d.waitFor("permission denied")
 	d.press("left")
@@ -303,15 +366,14 @@ func TestInterfaceNames(t *testing.T) {
 		touch(t, filepath.Join("many", strings.Repeat("x", i)+".mp4"))
 	}
 	d := drive(t)
-	d.press("enter")
-	d.settle()
+	d.choose("mute")
 	d.waitFor("> [ ] many/")
 	d.waitFor(`line\nbreak.mp4`)
 	d.goTo("name 2.mp4")
 	d.press("space", "home")
-	d.press("p")
+	d.preview()
 	d.waitFor("2_mute.mp4")
-	d.press("esc")
+	d.press("esc", "esc")
 	d.settle()
 	d.press("tab")
 	d.waitFor("2.mp4")
@@ -320,14 +382,14 @@ func TestInterfaceNames(t *testing.T) {
 	for _, name := range []string{`line\nbreak`, `escape\x1b`, "映画", "many/"} {
 		d.pick(name)
 	}
-	d.press("p")
+	d.preview()
 	d.waitFor("103 to write")
 	for _, size := range [][2]int{{80, 24}, {40, 12}, {20, 8}, {5, 3}, {1, 1}, {200, 60}, {80, 24}} {
 		d.resize(size[0], size[1])
 		d.press("end", "pgdown", "down", "home")
-		d.press("esc")
+		d.press("esc", "down", "up", "esc")
 		d.settle()
-		d.press("end", "home", "tab", "end", "tab", "p")
+		d.press("end", "home", "tab", "end", "tab", "o", "enter")
 		for d.m.preview.busy {
 			d.update(<-d.msgs)
 		}

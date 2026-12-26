@@ -27,10 +27,10 @@ func TestInterfaceRunsBatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := drive(t)
-	d.press("enter")
+	d.choose("mute")
 	d.pick("clip.mp4")
 	d.pick("loops/")
-	d.press("p")
+	d.preview()
 	d.waitFor("2 to write and 1 to skip")
 	d.press("enter")
 	d.waitFor("results")
@@ -44,11 +44,11 @@ func TestInterfaceRunsBatches(t *testing.T) {
 		}
 	}
 
-	d.press("a", "down", "enter")
-	d.settle()
+	d.press("a")
+	d.choose("yoyo")
 	d.waitFor("Nothing picked yet")
 	d.pick("clip.mp4")
-	d.press("p")
+	d.preview()
 	d.waitFor("1 to write and 0 to skip")
 	d.press("enter")
 	d.waitFor("Written (1):\n  clip_yoyo.mp4\n")
@@ -63,7 +63,7 @@ func TestInterfaceRunsBatches(t *testing.T) {
 	if err := os.Remove("clip_yoyo.mp4"); err != nil {
 		t.Fatal(err)
 	}
-	d.press("p")
+	d.preview()
 	d.waitFor("1 to write and 0 to skip")
 	if err := os.Symlink("clip.mp4", "clip_yoyo.mp4"); err != nil {
 		t.Fatal(err)
@@ -192,9 +192,9 @@ func TestInterfaceAsksBeforeCancelling(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h := holdFolder(t)
 			d := drive(t)
-			d.press("enter")
+			d.choose("mute")
 			d.pick("(all of this folder)")
-			d.press("p")
+			d.preview()
 			d.waitFor("3 to write")
 			d.press("enter")
 			d.waitFor("File 2 of 3")
@@ -234,9 +234,11 @@ func startHeldRun(t *testing.T) (*session, *held) {
 	h := holdFolder(t)
 	s := startSession(t, nil)
 	s.waitFor("yoyo")
-	s.press("\r")
+	s.press("G\r")
 	s.waitFor("> [ ] clip.mp4")
-	s.press("gj p")
+	s.press("gj o")
+	s.waitFor("Results go")
+	s.press("\r")
 	s.waitFor("3 to write")
 	s.press("\r")
 	s.waitFor("File 2 of 3")
@@ -298,9 +300,11 @@ func TestInterfaceQuitsAfterFailure(t *testing.T) {
 	}
 	s := startSession(t, nil)
 	s.waitFor("yoyo")
-	s.press("\r")
+	s.press("G\r")
 	s.waitFor("clip.mp4")
-	s.press("gj p")
+	s.press("gj o")
+	s.waitFor("Results go")
+	s.press("\r")
 	s.waitFor("2 to write")
 	s.press("\r")
 	s.waitFor("Failed (1):")
@@ -314,12 +318,12 @@ func TestInterfacePanics(t *testing.T) {
 	h := holdFolder(t)
 	in, keys := io.Pipe()
 	press := func(text string) { go func() { _, _ = io.WriteString(keys, text) }() }
-	press("\r")
+	press("G\r")
 	err := runTUI(t.Context(), tea.WithInput(in), tea.WithOutput(io.Discard), tea.WithWindowSize(80, 24),
 		tea.WithFilter(func(_ tea.Model, msg tea.Msg) tea.Msg {
 			switch msg := msg.(type) {
 			case folderMsg:
-				press("gj p")
+				press("gj o\r")
 			case planMsg:
 				press("\r")
 			case progressMsg:

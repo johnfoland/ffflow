@@ -244,7 +244,7 @@ func (m *tui) drawFiles() string {
 				return []string{"Nothing yet."}
 			}
 			return drawList(&b.pickList, rows, b.pickCursor, m.width, room)
-		}, "↑↓", "move", "space", "remove", "tab", "back to the folder", "p", "preview", "q", "quit")
+		}, "↑↓", "move", "space", "remove", "tab", "back to the folder", "o", "options", "q", "quit")
 	}
 
 	var rows []string
@@ -288,5 +288,5 @@ func (m *tui) drawFiles() string {
 		lines = append(lines, drawList(&b.list, rows, b.cursor, m.width, room-len(lines)-len(below))...)
 		return append(lines, below...)
 	}, "↑↓", "move", "space", "pick", "enter", "open", "←", "folder above", "tab", "see what is picked",
-		"p", "preview", "esc", "back", "q", "quit")
+		"o", "options", "esc", "back", "q", "quit")
 }

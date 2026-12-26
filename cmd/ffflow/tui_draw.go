@@ -120,11 +120,6 @@ func drawList(s *scroller, texts []string, cursor, width, height int) []string {
 		}
 	}
 	height = max(height-len(full), 1)
-	page := height
-	if len(texts) > height {
-		page = max(height-1, 1)
-	}
-	s.top = min(max(s.top, cursor-page+1), cursor)
 	var rows []string
 	for i, text := range texts {
 		if text = shorten(text, width-2); i == cursor {
@@ -133,7 +128,17 @@ func drawList(s *scroller, texts []string, cursor, width, height int) []string {
 			rows = append(rows, fit("  "+text, width))
 		}
 	}
-	return append(s.view(rows, height), full...)
+	return append(s.viewAt(rows, cursor, height), full...)
+}
+
+// viewAt is view for lines with a cursor, which stays visible.
+func (s *scroller) viewAt(lines []string, cursor, height int) []string {
+	page := height
+	if len(lines) > height {
+		page = max(height-1, 1)
+	}
+	s.top = min(max(s.top, cursor-page+1), cursor)
+	return s.view(lines, height)
 }
 
 // fit cuts a line where the screen ends.
@@ -152,10 +157,12 @@ func shorten(text string, width int) string {
 
 // shortenPath leaves out the start.
 func shortenPath(path string, width int) string {
-	if all := ansi.StringWidth(path); all > width {
-		return fit(ansi.TruncateLeft(path, all-width+1, "…"), width)
+	all, short := ansi.StringWidth(path), path
+	// One more goes when the cut falls inside a wide character.
+	for cut := all - width + 1; ansi.StringWidth(short) > width && cut <= all; cut++ {
+		short = ansi.TruncateLeft(path, cut, "…")
 	}
-	return path
+	return fit(short, width)
 }
 
 // textLines wraps a text, and keeps its lines indented.
