@@ -211,6 +211,10 @@ quotes, spaces, newlines) changes the meaning of a command.
 - Inputs are picked in a file browser that starts in the current folder. Any
   mix of files and folders can be picked for one batch, also from different
   folders. The browser offers only folders and the files the workflow accepts.
+  For `cover`'s image it offers every file, because any file that FFmpeg reads as
+  an image will do.
+- A path that is typed, such as an output folder, counts from the folder `ffflow`
+  was started in. `~` at its start stands for the home folder, as in a shell.
 - The preview lists what will be written and skipped. Nothing is written before
   it is confirmed. A refused batch is explained there, and can be corrected.
 - A run shows progress through the current file and through the batch, and each
