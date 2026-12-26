@@ -7,9 +7,8 @@ FFmpeg workflows as a CLI, a TUI and a Go library, for people who run the same
 FFmpeg jobs often enough to want them as one command.
 
 FFflow is at the start of its development. It has four workflows, `cover`,
-`extend`, `yoyo` and `mute`, as a command and a Go library; the TUI has `mute` and
-`yoyo` so far. What it promises is written down in
-[docs/design.md](docs/design.md).
+`extend`, `yoyo` and `mute`, each in the CLI, the TUI and the library. What it
+promises is written down in [docs/design.md](docs/design.md).
 
 ## Install
 
@@ -31,25 +30,31 @@ doesn't include them: install FFmpeg first, for example with
 ffflow
 ```
 
-Without arguments, `ffflow` opens an interface that goes step by step, for `mute`
-and `yoyo` so far:
+Without arguments, `ffflow` opens an interface that goes step by step. It has the
+four workflows below, with all their options:
 
 1. Choose the workflow.
 2. Pick files and folders in a browser that starts in the current folder. They
    can be in different folders. It shows only folders and the files the workflow
    accepts.
-3. Check the preview of what will be written and skipped. Nothing is written
-   before you confirm it. If the batch can't run, the preview says why, and you
-   can go back and correct it.
-4. Follow the progress, then read the results.
+3. Set the options. For `cover`, pick the image, which is needed; for `extend`,
+   choose how to give the length, and type it. For every workflow, the results go
+   beside their inputs, to a folder or to one file, and those that already exist
+   are skipped or overwritten.
+4. Check the preview of what will be written, replaced and skipped. Nothing is
+   written before you confirm it. If the batch can't run, the preview says why, and
+   you can go back and correct it.
+5. Follow the progress, then read the results.
 
 The keys that work are always at the bottom of the screen. Cancelling or quitting
 during a run asks first, while the work goes on; Ctrl-C while it asks stops at
 once.
 
-Results go beside their inputs, and those that already exist are skipped. To
-choose another place or to overwrite, use the commands below. When its input or
-output isn't a terminal, `ffflow` prints the help instead.
+Unless you choose otherwise, results go beside their inputs, and those that
+already exist are skipped. Every new batch starts from that again. A folder or
+file name that you type counts from the folder `ffflow` was started in, and `~` is
+your home folder. When its input or output isn't a terminal, `ffflow` prints the
+help instead.
 
 ### `cover`: MP3 files to videos
 
