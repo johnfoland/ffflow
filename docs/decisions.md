@@ -193,3 +193,39 @@ fits the sound to the picture in the same way (DEC-12).
 Added 2026-12-23 in #30.
 
 *Where:* design.md, *extend*.
+
+## DEC-16: `ffflow` alone opens the terminal interface (2026-12)
+
+Without a subcommand, `ffflow` opens the interface when it runs in a terminal.
+It used to print the help, which is still what a pipe or a script gets, and what
+`--help` prints. A separate `ffflow tui` command was the alternative. It lost
+because it is longer to type and easy to overlook.
+
+Added 2026-12-26 for #2.
+
+*Where:* design.md, *Command line*.
+
+## DEC-17: The terminal interface goes step by step (2026-12)
+
+A batch is put together one step at a time, starting with the workflow, and
+always passes a preview before it runs. A tab for each workflow, with all its
+fields in one form and an optional preview, was the alternative that
+`media-scripts` used; it lost because it is crowded, most of all in a small
+terminal. Picking the files before the workflow lost because the file browser
+couldn't leave out files that the workflow doesn't accept.
+
+Added 2026-12-26 for #2.
+
+*Where:* design.md, *Terminal interface*.
+
+## DEC-18: The terminal interface asks before it cancels (2026-12)
+
+Cancelling loses the work on the current file, which can be a long encode. In
+the interface, where a single key does it, a confirmation comes first and the
+work goes on meanwhile. Ctrl-C while it asks stops at once. Always stopping at
+once, as Ctrl-C does on the command line, lost because one wrong key would be
+enough.
+
+Added 2026-12-26 for #2.
+
+*Where:* design.md, *Terminal interface*.
