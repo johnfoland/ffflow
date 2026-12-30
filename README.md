@@ -12,11 +12,13 @@ promises is written down in [docs/design.md](docs/design.md).
 
 ## Install
 
-From a checkout, with Go 1.26 or later:
+With Go 1.26 or later:
 
 ```sh
-go install ./cmd/ffflow
+go install github.com/johnfoland/ffflow/cmd/ffflow@latest
 ```
+
+Or, from a checkout, `go install ./cmd/ffflow`.
 
 FFflow runs the `ffmpeg` and `ffprobe` on your `PATH`, version 5.1 or later. It
 doesn't include them: install FFmpeg first, for example with
