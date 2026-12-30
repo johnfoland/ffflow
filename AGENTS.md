@@ -9,8 +9,10 @@ and command. See README.md for usage.
 
 ## Commands
 
-- `make check`: everything CI checks. Run it before every push; on macOS this
-  is the only macOS check there is.
+- `make check`: everything CI checks. Run it on a finished change, before its
+  pull request is marked ready or merged; on macOS this is the only macOS check
+  there is. A change to docs or instructions only doesn't need it, unless a
+  check reads those files.
 - `make fmt`: fix formatting.
 - `go test ./cmd/ffflow -run TestVersionFlag`: one test, while working.
 
@@ -162,7 +164,11 @@ the code site and in the doc that carries the rule.
   squash-merge here.
 - **Release branch:** same as the integration branch.
 - **Gate:** the command AGENTS.md's *Commands* section gives for running
-  every check. It passes before every unit commit and push.
+  every check. It runs when this file says checks run. Where nothing here says,
+  it passes once on the finished change, before the pull request is marked
+  ready; each earlier unit commit needs the tests related to it and the
+  linters; and a change to docs or instructions only needs neither, unless a
+  check reads those files.
 - **Gate budget:** 2 minutes, with a warm build cache. A change that pushes
   the gate past it makes its tests cheaper first.
 - **Risky changes:** stored data, job handling, anything that could interrupt
